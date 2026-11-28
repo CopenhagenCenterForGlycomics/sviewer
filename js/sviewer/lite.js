@@ -1,4 +1,4 @@
-/* globals document,HTMLElement,HTMLLabelElement,MutationObserver,Event,customElements,window,requestAnimationFrame,cancelAnimationFrame,ShadyCSS,Node,ResizeObserver */
+/* globals document,Blob,URL,HTMLElement,HTMLLabelElement,MutationObserver,Event,customElements,window,requestAnimationFrame,cancelAnimationFrame,ShadyCSS,Node,ResizeObserver */
 'use strict';
 
 import debug from '../Debug.js';
@@ -8,7 +8,7 @@ import {CondensedIupac, Mass, Sugar, Monosaccharide, LinkageLayoutFishEye, Sugar
 // Fix this to properly import from Renderer
 const LINKAGE_STROKE_DEFAULT_COLOR = 'rgba(125,125,125,1)';
 
-import { default as ImageSaver, prepare as prepareImage } from '../imagesaver';
+import { default as ImageSaver, prepare as prepareImage, download } from '../imagesaver';
 
 import Highlighter from '../highlighter';
 
@@ -1420,6 +1420,19 @@ let initialise_events = function() {
 };
 
 
+// A renderer's own file for `format` (glycan.js Renderer#exportAs, e.g.
+// knit-glycan.js's knitting pattern for 'svg'), as a URL to download or
+// preview; null when the renderer leaves that format to ImageSaver.
+const EXPORT_MIME = { svg: 'image/svg+xml', png: 'image/png' };
+const custom_export = async (renderer,format) => {
+  let custom = renderer && typeof renderer.exportAs === 'function' ? await renderer.exportAs(format) : null;
+  if ( ! custom ) {
+    return null;
+  }
+  let blob = custom.data instanceof Blob ? custom.data : new Blob([custom.data],{type: EXPORT_MIME[format] || 'application/octet-stream'});
+  return { url: URL.createObjectURL(blob), extension: custom.extension || `.${format}` };
+};
+
 let initialise_renderer_object = async function() {
   if ( ! this.shadowRoot ) {
     return;
@@ -1463,6 +1476,9 @@ let initialise_renderer_object = async function() {
 
   this.renderer = new overriding_renderer(this.shadowRoot.getElementById('output'),this.LayoutEngine);
 
+  // A page offering export buttons re-reads `exports` on this: the new
+  // renderer may save as different formats than the one it replaced.
+  this.dispatchEvent(new Event('rendererchange'));
 }
 
 let initialise_renderer = function() {
@@ -1624,6 +1640,13 @@ class SViewer extends WrapHTML {
     }
   }
 
+  // What the current renderer can be saved as: glycan.js's Renderer
+  // `exports`, [{ format, label? }] (e.g. svg + png for an SVG renderer, png
+  // only for a canvas one). Re-read it on 'rendererchange'.
+  get exports() {
+    return (this.renderer && this.renderer.exports) || [];
+  }
+
   async toDataURL(format='image/svg') {
     if (format == 'image/svg') {
       format = 'svg'
@@ -1631,11 +1654,21 @@ class SViewer extends WrapHTML {
     if (format == 'image/png') {
       format = 'png'
     }
+    let custom = await custom_export(this.renderer,format);
+    if (custom) {
+      return custom.url;
+    }
     let data = await prepareImage(this,this.renderer.element.canvas,format);
     return data;
   }
 
-  save(format='svg',opts) {
+  async save(format='svg',opts) {
+    let custom = await custom_export(this.renderer,format);
+    if (custom) {
+      download(custom.url,`${this.sequence}${custom.extension}`);
+      setTimeout(() => URL.revokeObjectURL(custom.url),30000);
+      return;
+    }
     return ImageSaver(this,this.renderer.element.canvas,format,this.sequence,opts);
   }
 
