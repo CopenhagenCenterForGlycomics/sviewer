@@ -13,30 +13,35 @@ class IupacSugar extends Iupac(Sugar) {}
 // style its internals through ::part().
 const SHADOW_CSS = `
 :host {
+    /* Colours are light-dark(light, dark) pairs, so they follow the page's
+       colour scheme (the site sets color-scheme). The motif opacity can't
+       switch with it (light-dark() only takes colours), so the dark motif
+       colours are brighter than they'd look: at 0.3 opacity on a dark page
+       (about #1e1b24) they show like a 0.45 tint of the deeper colour. */
     display: block;
     position: relative;
-    --gjs-composite-arc-neuac-color:           #a64d79;
-    --gjs-composite-arc-neugc-color:           #7daad8;
+    --gjs-composite-arc-neuac-color:           light-dark(#a64d79, #e091b8);
+    --gjs-composite-arc-neugc-color:           light-dark(#7daad8, #93c5f0);
     --gjs-composite-arc-stroke-width:          3px;
-    --gjs-composite-wedge-fuc-color:           #e74c3c;
+    --gjs-composite-wedge-fuc-color:           light-dark(#e74c3c, #f87171);
     --gjs-composite-motif-opacity:             0.3;
-    --gjs-composite-motif-type-1-chain:        #fde68a;
-    --gjs-composite-motif-type-2-chain:        #bae6fd;
-    --gjs-composite-motif-lacdinac:            #fecaca;
-    --gjs-composite-motif-polylactosamine:     #7dd3fc;
-    --gjs-composite-motif-matriglycan:         #d8b4fe;
-    --gjs-composite-motif-heparan-repeat:      #a7f3d0;
-    --gjs-composite-motif-chondroitin-repeat:  #86efac;
-    --gjs-composite-motif-keratan-repeat:      #fbbf24;
-    --gjs-composite-branch-label-color:        #222;
+    --gjs-composite-motif-type-1-chain:        light-dark(#fde68a, #a57600);
+    --gjs-composite-motif-type-2-chain:        light-dark(#bae6fd, #065e87);
+    --gjs-composite-motif-lacdinac:            light-dark(#fecaca, #92100c);
+    --gjs-composite-motif-polylactosamine:     light-dark(#7dd3fc, #004e78);
+    --gjs-composite-motif-matriglycan:         light-dark(#d8b4fe, #4c1e8e);
+    --gjs-composite-motif-heparan-repeat:      light-dark(#a7f3d0, #085236);
+    --gjs-composite-motif-chondroitin-repeat:  light-dark(#86efac, #084e15);
+    --gjs-composite-motif-keratan-repeat:      light-dark(#fbbf24, #7b4e00);
+    --gjs-composite-branch-label-color:        light-dark(#222, var(--text-color, #e6e3ec));
     --gjs-composite-branch-label-font-size:    12px;
     --gjs-composite-branch-label-font-family:  sans-serif;
     --gjs-composite-branch-label-font-weight:  bold;
-    --gjs-composite-count-badge-color:         #0066cc;
+    --gjs-composite-count-badge-color:         light-dark(#0066cc, #60a5fa);
     --gjs-composite-count-badge-font-size:     10px;
-    --gjs-composite-sig-stroke-color:          #222;
+    --gjs-composite-sig-stroke-color:          light-dark(#222, #ffffff);
     --gjs-composite-sig-stroke-width:          2px;
-    --gjs-composite-nonsig-stroke-color:       #999;
+    --gjs-composite-nonsig-stroke-color:       light-dark(#999, #888888);
     --gjs-composite-residue-opacity:           1;
 }
 
@@ -91,25 +96,17 @@ const SHADOW_CSS = `
     }
 }
 
-/* For dark page backgrounds. Opt-in rather than prefers-color-scheme,
-   because the host page decides whether it is dark. */
+/* The dark colours on any page, whatever its colour scheme. */
 :host(.theme-dark) {
-    --gjs-composite-arc-neuac-color:           #e091b8;
-    --gjs-composite-arc-neugc-color:           #93c5f0;
-    --gjs-composite-wedge-fuc-color:           #f87171;
-    --gjs-composite-motif-type-1-chain:        #78580a;
-    --gjs-composite-motif-type-2-chain:        #0e4866;
-    --gjs-composite-motif-lacdinac:            #6b1414;
-    --gjs-composite-motif-polylactosamine:     #0a3d5c;
-    --gjs-composite-motif-matriglycan:         #3d1d6b;
-    --gjs-composite-motif-heparan-repeat:      #0f4030;
-    --gjs-composite-motif-chondroitin-repeat:  #0f3d1a;
-    --gjs-composite-motif-keratan-repeat:      #5c3d00;
-    --gjs-composite-motif-opacity:             0.45;
-    --gjs-composite-branch-label-color:        #e0e0e0;
-    --gjs-composite-sig-stroke-color:          #ffffff;
-    --gjs-composite-nonsig-stroke-color:       #888888;
-    --gjs-composite-count-badge-color:         #60a5fa;
+    color-scheme: dark;
+}
+
+/* Text follows the page's colour scheme (the site sets color-scheme, which
+   light-dark() reads). Labels drawn without their own fill (linkage labels)
+   default to black in SVG: give them the page's text colour in a dark
+   scheme, as ccg-sviewer-lite does. Renderers that set a fill keep theirs. */
+svg text:not([fill]) {
+    fill: light-dark(black, var(--text-color, #e6e3ec));
 }
 
 .canvas {

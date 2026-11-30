@@ -1,7 +1,7 @@
 'use strict';
 import SVGRenderer from 'glycan.js/svgrenderer';
 import CanvasRenderer from 'glycan.js/canvasrenderer';
-import { iconsReady } from 'glycan.js/canvascanvas';
+import Canvas, { iconsReady } from 'glycan.js/canvascanvas';
 import extractShapes from 'glycan.js/renderers/hatching/extract-shapes';
 import { circleToPolygon, signedArea, unionAll } from 'glycan.js/polygon-union';
 import { DEFAULT_THEME, slug } from './CompositeTheme.js';
@@ -212,31 +212,6 @@ function svgArcPathAngled(cx, cy, r, startAngle, endAngle, sweep) {
     return `M ${x1} ${y1} A ${r} ${r} 0 ${largeArc} ${sweep} ${x2} ${y2}`;
 }
 
-/**
-  * Closed SVG sector path between two radii and two angles.
-  * Used by renderArcThickness to draw the filled wedge band.
-  */
-function svgSectorPath(cx, cy, r1, r2, startAngle, endAngle, sweep) {
-    const cos0 = Math.cos(startAngle), sin0 = Math.sin(startAngle);
-    const cos1 = Math.cos(endAngle),   sin1 = Math.sin(endAngle);
-
-    const ox1 = cx - r1 * cos0,  oy1 = cy - r1 * sin0;   // outer start
-    const ox2 = cx - r1 * cos1,  oy2 = cy - r1 * sin1;   // outer end
-    const ix1 = cx - r2 * cos0,  iy1 = cy - r2 * sin0;   // inner start
-    const ix2 = cx - r2 * cos1,  iy2 = cy - r2 * sin1;   // inner end
-
-    const largeArc = (endAngle - startAngle) > Math.PI ? 1 : 0;
-    const antiSweep = sweep === 1 ? 0 : 1;
-
-    return [
-        `M ${ox1} ${oy1}`,
-        `A ${r1} ${r1} 0 ${largeArc} ${sweep} ${ox2} ${oy2}`,
-        `L ${ix2} ${iy2}`,
-        `A ${r2} ${r2} 0 ${largeArc} ${antiSweep} ${ix1} ${iy1}`,
-        'Z'
-    ].join(' ');
-}
-
 function svgArcPathFraction(cx, cy, r, fraction, sweep) {
     // Ghost draws 0→π with sweep.
     // To fill from the left tip, we draw π→π*(1-fraction) with the OPPOSITE sweep,
@@ -253,38 +228,49 @@ function fillFractionTooltip(opts) {
     return `${name}${linkageText} — ${pct}% filled`;
 }
 
-const WEDGE_DIRECTION_ANGLE = { up: -Math.PI / 2, down: Math.PI / 2, left: Math.PI, right: 0 };
+// Which way the collapsed substituent on each linkage position points, in
+// compass degrees (0 = up, clockwise), the convention glycan.js's
+// LinkageLayout draws children with: 2 left, 3 top-left, 4 top, 6 top-right,
+// 8 right. Any other or unknown position points down, away from the
+// children above.
+const LINKAGE_COMPASS = { 2: 270, 3: 315, 4: 0, 6: 45, 8: 90 };
+const UNLISTED_COMPASS = 180;
+
+// The screen angle for a linkage position: radians, 0 = right, increasing
+// clockwise (y points down in both SVG and canvas).
+export function linkageAngle(linkage) {
+    const compass = LINKAGE_COMPASS[linkage] ?? UNLISTED_COMPASS;
+    return (compass - 90) * Math.PI / 180;
+}
+
+// An overlay's angle: opts.angle, else from its linkage position.
+const overlayAngle = opts => opts.angle ?? linkageAngle(opts.linkage);
 
 /**
   * Pie-slice path: apex at (cx, cy), fanning out to a curved (circular) outer
-  * edge of the given radius, centred on the angle for `direction`.
+  * edge of the given radius, centred on `angle` (screen radians).
   */
-function svgWedgePath(cx, cy, radius, direction, halfAngle) {
-    const centerAngle = WEDGE_DIRECTION_ANGLE[direction] ?? WEDGE_DIRECTION_ANGLE.down;
-    const a1 = centerAngle - halfAngle;
-    const a2 = centerAngle + halfAngle;
+function svgWedgePath(cx, cy, radius, angle, halfAngle) {
+    const a1 = angle - halfAngle;
+    const a2 = angle + halfAngle;
     const x1 = cx + radius * Math.cos(a1), y1 = cy + radius * Math.sin(a1);
     const x2 = cx + radius * Math.cos(a2), y2 = cy + radius * Math.sin(a2);
     return `M ${cx.toFixed(1)} ${cy.toFixed(1)} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${radius.toFixed(1)} ${radius.toFixed(1)} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z`;
 }
 
-function svgSectorPathFraction(cx, cy, r, outerR, innerR, sweep, startAngle = Math.PI, endAngle = 0) {
-    const ySign = sweep === 1 ? 1 : -1;
-
-    function pt(radius, angle) {
-        const x = cx + radius * Math.cos(angle);
-        const y = cy + ySign * radius * Math.sin(angle);
-        return `${x.toFixed(1)} ${y.toFixed(1)}`;
-    }
-
-    const spanAngle = Math.abs(startAngle - endAngle);
-    const largeArc = spanAngle > Math.PI ? 1 : 0;
+/**
+  * Ring-sector path between radii innerR and outerR, from screen angle a1
+  * clockwise to a2.
+  */
+function svgSectorPath(cx, cy, outerR, innerR, a1, a2) {
+    const pt = (radius, angle) => `${(cx + radius * Math.cos(angle)).toFixed(1)} ${(cy + radius * Math.sin(angle)).toFixed(1)}`;
+    const largeArc = (a2 - a1) > Math.PI ? 1 : 0;
     return [
-        `M ${pt(outerR, startAngle)}`,
-        `A ${outerR.toFixed(1)} ${outerR.toFixed(1)} 0 ${largeArc} ${1 - sweep} ${pt(outerR, endAngle)}`,
-        `L ${pt(innerR, endAngle)}`,
-        `A ${innerR.toFixed(1)} ${innerR.toFixed(1)} 0 ${largeArc} ${sweep} ${pt(innerR, startAngle)}`,
-        'Z'
+        `M ${pt(outerR, a1)}`,
+        `A ${outerR.toFixed(1)} ${outerR.toFixed(1)} 0 ${largeArc} 1 ${pt(outerR, a2)}`,
+        `L ${pt(innerR, a2)}`,
+        `A ${innerR.toFixed(1)} ${innerR.toFixed(1)} 0 ${largeArc} 0 ${pt(innerR, a1)}`,
+        'Z',
     ].join(' ');
 }
 
@@ -420,17 +406,15 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         for (const kid of residue.children) {
             if (!['NeuAc', 'NeuGc'].includes(kid.identifier)) continue;
             const linkage    = residue.linkageOf(kid);
-            let direction = linkage === 3 ? 'down' : linkage === 6 ? 'up' : 'down';
             const fillFraction = this._fillFractionFor(kid, residue);
             const color = kid.identifier === 'NeuAc'
                 ? this.theme.arcColorNeuAc
                 : this.theme.arcColorNeuGc;
 
             this.renderArcThickness(container, pos, {
-                direction,
+                angle: linkageAngle(linkage),
                 fillFraction,
                 color,
-                arcStart: linkage === 3 ? 5*Math.PI/6 : linkage === 6 ? 1*Math.PI/3 : 0,
                 arcLength: Math.PI / 3,
                 species: kid.identifier.toLowerCase(),
                 identifier: kid.identifier,
@@ -451,14 +435,10 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
             if (kid.getTag(CORE_FUCOSE)) continue;
 
             const linkage    = residue.linkageOf(kid);
-            const direction  = linkage === 2 ? 'down'
-                : linkage === 3 ? 'left'
-                : linkage === 4 ? 'up'
-                : 'down';
             const fillFraction = this._fillFractionFor(kid, residue);
 
             this.renderWedge(container, pos, {
-                direction,
+                angle: linkageAngle(linkage),
                 fillFraction,
                 color: this.theme.wedgeColorFuc,
                 identifier: kid.identifier,
@@ -794,18 +774,13 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
 
     renderArcThickness(container, position, opts) {
         const cx = position.x + position.width / 2;
-        const cy = opts.direction === 'up' ? position.y + position.height / 2 : position.y + 0.5*position.height;
+        const cy = position.y + position.height / 2;
         const r  = position.width * this.theme.arcRadiusFactor;
 
-        const toInternal = (a) => Math.PI / 2 - a;
-
-        // arcStart: 0=top, π/2=right, π=bottom (clockwise)
-        // arcLength: how much of the circle to cover, clockwise
-        const arcStart  = opts.arcStart  ?? Math.PI;
-        const arcLength = opts.arcLength ?? Math.PI;
-        const startAngle = toInternal(arcStart);
-        const endAngle   = toInternal(arcStart + arcLength);  // add = clockwise
-        const sweep      = 1;                      // always 1; ySign in pt() handles up/down flipping
+        // Centred on the linkage's angle, arcLength wide.
+        const half = (opts.arcLength ?? Math.PI / 3) / 2;
+        const a1 = overlayAngle(opts) - half;
+        const a2 = overlayAngle(opts) + half;
 
         const species = opts.species || 'neuac';
         const { colorVar, partPrefix } = arcThicknessStyle(species);
@@ -821,7 +796,7 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
 
         const tooltipText = fillFractionTooltip(opts);
 
-        const ghostPath = svgSectorPathFraction(cx, cy, r, wedgeOuter, wedgeInner, sweep, startAngle, endAngle);
+        const ghostPath = svgSectorPath(cx, cy, wedgeOuter, wedgeInner, a1, a2);
         const ghost = this._svgPathElement(container, ghostPath);
         if (ghost) {
             this._emitStyledAttribute(ghost, 'fill', colorVar, opts.color);
@@ -834,7 +809,7 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
 
         if (opts.fillFraction > 0) {
             const outerR     = wedgeInner + (wedgeOuter - wedgeInner) * opts.fillFraction;
-            const filledPath = svgSectorPathFraction(cx, cy, r, outerR, wedgeInner, sweep, startAngle, endAngle);
+            const filledPath = svgSectorPath(cx, cy, outerR, wedgeInner, a1, a2);
             const filled = this._svgPathElement(container, filledPath);
             if (filled) {
                 this._emitStyledAttribute(filled, 'fill', colorVar, opts.color);
@@ -853,7 +828,7 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
         const tooltipText = fillFractionTooltip(opts);
 
         // Ghost: full-size outline, so you can see how much of the wedge is filled in.
-        const ghost = this._svgPathElement(container, svgWedgePath(cx, cy, r, opts.direction, halfAngle));
+        const ghost = this._svgPathElement(container, svgWedgePath(cx, cy, r, overlayAngle(opts), halfAngle));
         if (ghost) {
             this._emitStyledAttribute(ghost, 'fill', '--gjs-composite-wedge-fuc-color', opts.color);
             ghost.style.fillOpacity = '0.15';
@@ -864,7 +839,7 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
         }
 
         if (opts.fillFraction > 0) {
-            const filledPath = svgWedgePath(cx, cy, r * opts.fillFraction, opts.direction, halfAngle);
+            const filledPath = svgWedgePath(cx, cy, r * opts.fillFraction, overlayAngle(opts), halfAngle);
             const filled = this._svgPathElement(container, filledPath);
             if (filled) {
                 this._emitStyledAttribute(filled, 'fill', '--gjs-composite-wedge-fuc-color', opts.color);
@@ -1079,6 +1054,24 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         return this._overlayNodes;
     }
 
+    // A theme colour as the SVG backend shows it: the element's CSS variable
+    // when set (e.g. a light-dark() pair that follows the page's colour
+    // scheme), else the theme value, resolved to a plain colour because a
+    // canvas can't read var() or light-dark(). Resolved colours are cached
+    // per canvas and cleared on each render pass (CanvasCanvas.js).
+    _cssColor(ctx, varName, fallback) {
+        if (!this.useCssVariables) return fallback;
+        return Canvas.resolveColor(ctx.canvas, `var(${varName}, ${fallback})`);
+    }
+
+    // A numeric CSS variable (e.g. the motif opacity), else the fallback.
+    // Cost: one computed-style read per call; only highlights use it.
+    _cssNumber(ctx, varName, fallback) {
+        if (!this.useCssVariables || !ctx.canvas || !ctx.canvas.isConnected) return fallback;
+        const value = parseFloat(getComputedStyle(ctx.canvas).getPropertyValue(varName));
+        return Number.isFinite(value) ? value : fallback;
+    }
+
     // A second refresh() would otherwise add a second set of overlays on top
     // of the first.
     renderDecorations(container, sugar, SCALE) {
@@ -1139,15 +1132,15 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     _drawArcThickness(ctx, position, opts) {
+        const color = this._cssColor(ctx, arcThicknessStyle(opts.species || 'neuac').colorVar, opts.color);
         const cx = position.x + position.width / 2;
         const cy = position.y + 0.5 * position.height;
         const r  = position.width * this.theme.arcRadiusFactor;
 
-        const toInternal = (a) => Math.PI / 2 - a;
-        const arcStart  = opts.arcStart  ?? Math.PI;
-        const arcLength = opts.arcLength ?? Math.PI;
-        const startAngle = toInternal(arcStart);
-        const endAngle   = toInternal(arcStart + arcLength);  // < startAngle (add = clockwise, see svgSectorPathFraction)
+        // Centred on the linkage's angle, arcLength wide.
+        const half = (opts.arcLength ?? Math.PI / 3) / 2;
+        const a1 = overlayAngle(opts) - half;
+        const a2 = overlayAngle(opts) + half;
 
         const minT = opts.minThickness ?? this.theme.arcMinThickness;
         const maxT = opts.maxThickness ?? this.theme.arcMaxThickness;
@@ -1155,17 +1148,17 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         const wedgeOuter = r + maxT / 2;
         const wedgeInner = r - minT / 2;
 
-        // Canvas' y axis points down like SVG's, and startAngle > endAngle here,
-        // so the short way round from start to end is the decreasing-angle (anticlockwise=true) direction.
+        // Same screen angles as the SVG backend: a1 clockwise to a2 on the
+        // outer edge, back anticlockwise on the inner one.
         const sector = (outerR, innerR) => {
             ctx.beginPath();
-            ctx.arc(cx, cy, outerR, startAngle, endAngle, true);
-            ctx.arc(cx, cy, innerR, endAngle, startAngle, false);
+            ctx.arc(cx, cy, outerR, a1, a2, false);
+            ctx.arc(cx, cy, innerR, a2, a1, true);
             ctx.closePath();
         };
 
         ctx.save();
-        ctx.fillStyle = opts.color;
+        ctx.fillStyle = color;
         ctx.strokeStyle = 'black';
         ctx.lineWidth = 0.5;
         ctx.globalAlpha = 0.15;
@@ -1177,7 +1170,7 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         if (opts.fillFraction > 0) {
             const outerR = wedgeInner + (wedgeOuter - wedgeInner) * opts.fillFraction;
             ctx.save();
-            ctx.fillStyle = opts.color;
+            ctx.fillStyle = color;
             sector(outerR, wedgeInner);
             ctx.fill();
             ctx.restore();
@@ -1189,11 +1182,12 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     _drawWedge(ctx, position, opts) {
+        const color = this._cssColor(ctx, '--gjs-composite-wedge-fuc-color', opts.color);
         const cx = position.x + position.width / 2;
         const cy = position.y + position.height / 2;
         const r  = position.width * this.theme.wedgeLengthFactor;
         const halfAngle = (this.theme.wedgeAngleWidth || Math.PI / 6) / 2;
-        const centerAngle = WEDGE_DIRECTION_ANGLE[opts.direction] ?? WEDGE_DIRECTION_ANGLE.down;
+        const centerAngle = overlayAngle(opts);
 
         const pieSlice = (radius) => {
             ctx.beginPath();
@@ -1204,7 +1198,7 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
 
         // Ghost: full-size outline, so you can see how much of the wedge is filled in.
         ctx.save();
-        ctx.fillStyle = opts.color;
+        ctx.fillStyle = color;
         ctx.globalAlpha = 0.15;
         ctx.strokeStyle = 'black';
         ctx.lineWidth = 0.5;
@@ -1215,7 +1209,7 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
 
         if (opts.fillFraction > 0) {
             ctx.save();
-            ctx.fillStyle = opts.color;
+            ctx.fillStyle = color;
             pieSlice(r * opts.fillFraction);
             ctx.fill();
             ctx.restore();
@@ -1257,8 +1251,8 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         // concatenation is the fallback for whatever it can't fully resolve.
         const fillPath = (path) => {
             ctx.save();
-            ctx.globalAlpha = opts.opacity || 0.3;
-            ctx.fillStyle = opts.color;
+            ctx.globalAlpha = this._cssNumber(ctx, '--gjs-composite-motif-opacity', opts.opacity || 0.3);
+            ctx.fillStyle = this._cssColor(ctx, `--gjs-composite-motif-${slug(opts.motifName || '')}`, opts.color);
             ctx.fill(path);
             ctx.restore();
         };
@@ -1314,9 +1308,14 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         const fontSize   = opts.fontSize || 12;
         const fontFamily = opts.fontFamily || 'sans-serif';
         const fontWeight = opts.fontWeight || 'normal';
+        // The same CSS variable as the SVG backend, resolved to a plain colour
+        // (a canvas can't read var() or light-dark()), so the text follows
+        // the page's colour scheme and any override on the element.
+        const colorVar = BADGE_COLOR_VARS[opts.kind];
+        const color = opts.color || '#222';
         ctx.save();
         ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
-        ctx.fillStyle = opts.color || '#222';
+        ctx.fillStyle = colorVar ? this._cssColor(ctx, colorVar, color) : color;
         ctx.fillText(text, x, y);
         ctx.restore();
     }
@@ -1336,6 +1335,11 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
 
 export const SVGCompositeRenderer    = SVGCompositeHooks(SVGRenderer);
 export const CanvasCompositeRenderer = CanvasCompositeHooks(CanvasRenderer);
+
+const BADGE_COLOR_VARS = {
+    'branch-label': '--gjs-composite-branch-label-color',
+    count:          '--gjs-composite-count-badge-color',
+};
 
 const extendsClass = (clazz, base) => clazz === base || clazz.prototype instanceof base;
 

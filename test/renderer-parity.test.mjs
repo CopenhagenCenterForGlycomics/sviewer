@@ -4,7 +4,7 @@ import Sugar from 'glycan.js/sugar';
 import { IO as Iupac } from 'glycan.js/iupac';
 import { SugarAwareLayout } from 'glycan.js';
 import { compose } from 'glycan.js/compositor';
-import { CompositeMixin, SVGCompositeRenderer } from '../js/glycoviewer/CompositeRenderer.js';
+import { CompositeMixin, SVGCompositeRenderer, linkageAngle } from '../js/glycoviewer/CompositeRenderer.js';
 import SVGRenderer from 'glycan.js/svgrenderer';
 import { segmentIntersection } from 'glycan.js/polygon-union';
 
@@ -18,15 +18,15 @@ function recordingMixin(BaseClass) {
             this.primitiveCalls = [];
         }
         renderArc(container, position, opts) {
-            this.primitiveCalls.push({ method: 'renderArc', fillFraction: opts.fillFraction, direction: opts.direction, species: opts.species });
+            this.primitiveCalls.push({ method: 'renderArc', fillFraction: opts.fillFraction, angle: opts.angle, species: opts.species });
             super.renderArc(container, position, opts);
         }
         renderArcThickness(container, position, opts) {
-            this.primitiveCalls.push({ method: 'renderArcThickness', fillFraction: opts.fillFraction, direction: opts.direction, species: opts.species });
+            this.primitiveCalls.push({ method: 'renderArcThickness', fillFraction: opts.fillFraction, angle: opts.angle, species: opts.species });
             super.renderArcThickness(container, position, opts);
         }
         renderWedge(container, position, opts) {
-            this.primitiveCalls.push({ method: 'renderWedge', fillFraction: opts.fillFraction, direction: opts.direction });
+            this.primitiveCalls.push({ method: 'renderWedge', fillFraction: opts.fillFraction, angle: opts.angle });
             super.renderWedge(container, position, opts);
         }
         renderHighlightBackground(container, positions, opts) {
@@ -118,7 +118,7 @@ test('collapsed Fuc triggers renderWedge, not renderArcThickness', () => {
         const wedgeCalls = renderer.primitiveCalls.filter(c => c.method === 'renderWedge');
         const arcCalls   = renderer.primitiveCalls.filter(c => c.method === 'renderArcThickness');
         assert.ok(wedgeCalls.length >= 1, 'wedge rendered for Fuc');
-        assert.equal(wedgeCalls[0].direction, 'left', 'Fuc(a1-3) wedge points left');
+        assert.equal(wedgeCalls[0].angle, linkageAngle(3), 'Fuc(a1-3) wedge points top-left');
         assert.equal(arcCalls.length, 0, 'fucosylation does not use the sialylation arc primitive');
     });
 });
@@ -325,5 +325,40 @@ test('differential mode: setResidueFill called with diverging type', () => {
             c => c.method === 'setResidueFill' && c.type === 'diverging'
         );
         assert.ok(divergingFills.length >= 1, 'diverging fill called in differential mode');
+    });
+});
+
+// ── Linkage angles ───────────────────────────────────────────────────────────
+
+test('linkage positions point the way glycan.js LinkageLayout draws them', () => {
+    // Unit vector for a screen angle (y points down), rounded.
+    const dir = linkage => {
+        const a = linkageAngle(linkage);
+        return [Math.round(Math.cos(a) * 100) / 100, Math.round(Math.sin(a) * 100) / 100];
+    };
+    const r = Math.round(Math.SQRT1_2 * 100) / 100;
+    assert.deepEqual(dir(2), [-1, 0], '2: left');
+    assert.deepEqual(dir(3), [-r, -r], '3: top-left');
+    assert.deepEqual(dir(4), [0, -1], '4: top');
+    assert.deepEqual(dir(6), [r, -r], '6: top-right');
+    assert.deepEqual(dir(8), [1, 0], '8: right');
+    assert.deepEqual(dir(0), [0, 1], 'unknown: down');
+});
+
+test('sialic acid arcs and fucose wedges are centred on their linkage angle', () => {
+    const composite = compose([
+        { sequence: 'NeuAc(a2-3)Gal(b1-4)[Fuc(a1-3)]GlcNAc', weight: 1 },
+        { sequence: 'NeuAc(a2-6)Gal(b1-4)GlcNAc', weight: 1 },
+    ], { SugarClass: IupacSugar });
+    const el = document.createElement('div');
+    const renderer = new RecordingSVGRenderer(el, SugarAwareLayout, {
+        sialylation: 'collapsed', fucosylation: 'collapsed',
+    });
+    renderer.addSugar(composite);
+    return renderer.refresh().then(() => {
+        const arcs = renderer.primitiveCalls.filter(c => c.method === 'renderArcThickness').map(c => c.angle).sort();
+        const wedges = renderer.primitiveCalls.filter(c => c.method === 'renderWedge').map(c => c.angle);
+        assert.deepEqual(arcs, [linkageAngle(3), linkageAngle(6)].sort(), 'a2-3 and a2-6 arcs');
+        assert.deepEqual(wedges, [linkageAngle(3)], 'a1-3 wedge');
     });
 });

@@ -40,7 +40,7 @@ test('canvas overlays are nodes in the sugar container, not one-off drawing', ()
     const icon = { render() {} };
     container.appendChild(icon);
 
-    r.renderWedge(container, POS, { direction: 'left', fillFraction: 1, color: 'red' });
+    r.renderWedge(container, POS, { linkage: 3, fillFraction: 1, color: 'red' });
     r.renderArcThickness(container, POS, { fillFraction: 0.5, color: 'purple' });
     r.renderResidueBadge(container, POS, 'X', 'top-right', {});
 
@@ -65,7 +65,7 @@ test('a highlight node goes behind the icons', () => {
 test('overlay nodes draw every time they are painted', async () => {
     const r = renderer();
     const container = new Canvas();
-    r.renderWedge(container, POS, { direction: 'left', fillFraction: 1, color: 'red' });
+    r.renderWedge(container, POS, { linkage: 3, fillFraction: 1, color: 'red' });
     const [node] = container.torender;
     const { canvas, calls } = recordingCanvas();
 
@@ -83,7 +83,7 @@ test('highlights draw during the paint walk, other overlays after the icons', as
     const r = renderer();
     const container = new Canvas();
     r.renderHighlightBackground(container, ITEMS, { color: 'blue', opacity: 0.3 });
-    r.renderWedge(container, POS, { direction: 'left', fillFraction: 1, color: 'red' });
+    r.renderWedge(container, POS, { linkage: 3, fillFraction: 1, color: 'red' });
     const [highlight, wedge] = container.torender;
     const { canvas, calls } = recordingCanvas();
 
