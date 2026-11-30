@@ -3,7 +3,8 @@ import Sugar from 'glycan.js/sugar';
 import { IO as Iupac } from 'glycan.js/iupac';
 import { SugarAwareLayout } from 'glycan.js';
 import { compose } from 'glycan.js/compositor';
-import { SVGCompositeRenderer } from './CompositeRenderer.js';
+import { withComposite } from './CompositeRenderer.js';
+import { renderers, resolveRenderer } from '../sviewer/renderers.js';
 
 class IupacSugar extends Iupac(Sugar) {}
 
@@ -131,8 +132,13 @@ export class GlycoViewerElement extends HTMLElement {
         return [
             'mode', 'conditions', 'colormap',
             'significance-threshold', 'significance-field',
-            'sialylation', 'fucosylation', 'badges',
+            'sialylation', 'fucosylation', 'badges', 'renderer',
         ];
+    }
+
+    /** The shared name → renderer registry (see ../sviewer/renderers.js). */
+    static get RegisteredRenderers() {
+        return renderers;
     }
 
     constructor() {
@@ -148,6 +154,11 @@ export class GlycoViewerElement extends HTMLElement {
         // _explicitComposite: set via .composite property; bypasses compose() entirely
         this._explicitComposite  = null;
         this._theme              = undefined;
+        // _rendererClass: set via .rendererClass; takes priority over the renderer attribute
+        this._rendererClass      = null;
+        // Bumped on every render, so a render still waiting on its renderer
+        // class can tell a later one has started and give up.
+        this._renderCount        = 0;
 
         // Watch for text-content changes on the light-DOM side
         this._observer = new MutationObserver(() => this._scheduleRender());
@@ -170,6 +181,29 @@ export class GlycoViewerElement extends HTMLElement {
         this._scheduleRender();
     }
     get composite() { return this._explicitComposite; }
+
+    /**
+     * Any glycan.js renderer class (SVGRenderer, CanvasRenderer or a subclass
+     * such as a *-glycan.js renderer). It gets the composite overlays mixed in.
+     * Takes priority over the `renderer` attribute; set null to go back to it.
+     */
+    set rendererClass(value) {
+        this._rendererClass = value || null;
+        this._scheduleRender();
+    }
+    get rendererClass() { return this._rendererClass; }
+
+    /** Registered renderer name, as for ccg-sviewer-lite (e.g. "svg", "canvas"). */
+    get renderer()  { return this.getAttribute('renderer'); }
+    set renderer(v) {
+        if (v) this.setAttribute('renderer', v);
+        else this.removeAttribute('renderer');
+    }
+
+    async getRendererClass() {
+        if (this._rendererClass) return this._rendererClass;
+        return resolveRenderer(this.renderer, this.constructor.RegisteredRenderers, 'glyco-viewer');
+    }
 
     /** Partial theme override merged on top of DEFAULT_THEME at construction time. */
     set theme(value) {
@@ -239,6 +273,8 @@ export class GlycoViewerElement extends HTMLElement {
     }
 
     async _render() {
+        const renderCount = ++this._renderCount;
+
         // Resolve composite
         let composite = this._explicitComposite;
 
@@ -256,6 +292,15 @@ export class GlycoViewerElement extends HTMLElement {
             }
         }
 
+        let RendererClass;
+        try {
+            RendererClass = withComposite(await this.getRendererClass());
+        } catch (err) {
+            this._dispatchError(err);
+            return;
+        }
+        if (renderCount !== this._renderCount) return; // superseded by a later render
+
         this._destroyRenderer();
 
         const options = {
@@ -272,7 +317,7 @@ export class GlycoViewerElement extends HTMLElement {
             useCssVariables:       true,
         };
 
-        const renderer = new SVGCompositeRenderer(this._canvas, SugarAwareLayout,options);
+        const renderer = new RendererClass(this._canvas, SugarAwareLayout, options);
         renderer.LayoutEngine = SugarAwareLayout;
         this._renderer = renderer;
         renderer.addSugar(composite);

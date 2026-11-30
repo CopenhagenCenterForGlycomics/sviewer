@@ -706,7 +706,8 @@ function svgArcPath(cx, cy, r, startAngle, endAngle, sweep) {
     return `M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${r.toFixed(1)} ${r.toFixed(1)} 0 ${largeArc} ${sweep} ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
 
-class SVGCompositeRendererClass extends CompositeMixin(SVGRenderer) {
+// SVG drawing hooks for the composite overlays, for any SVGRenderer subclass.
+const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRenderer) {
     _emitStyledAttribute(element, cssProp, varName, themeValue) {
         if (this.useCssVariables) {
             element.style[cssProp] = `var(${varName}, ${themeValue})`;
@@ -1035,9 +1036,10 @@ class SVGCompositeRendererClass extends CompositeMixin(SVGRenderer) {
             this._addPart(el, 'residue-not-significant');
         }
     }
-}
+};
 
-class CanvasCompositeRendererClass extends CompositeMixin(CanvasRenderer) {
+// Canvas drawing hooks for the composite overlays, for any CanvasRenderer subclass.
+const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRenderer) {
     renderArc(container, position, opts) {
         const ctx = this.element && this.element.context;
         if (!ctx) return;
@@ -1266,7 +1268,36 @@ class CanvasCompositeRendererClass extends CompositeMixin(CanvasRenderer) {
         if (!this._pendingStrokes) this._pendingStrokes = new Map();
         this._pendingStrokes.set(icon, strokeSpec);
     }
-}
+};
 
-export const SVGCompositeRenderer    = SVGCompositeRendererClass;
-export const CanvasCompositeRenderer = CanvasCompositeRendererClass;
+export const SVGCompositeRenderer    = SVGCompositeHooks(SVGRenderer);
+export const CanvasCompositeRenderer = CanvasCompositeHooks(CanvasRenderer);
+
+const extendsClass = (clazz, base) => clazz === base || clazz.prototype instanceof base;
+
+// One composite class per renderer class, so instanceof checks hold and the
+// mixin runs once per class rather than once per render.
+const compositeClasses = new WeakMap([
+    [SVGRenderer, SVGCompositeRenderer],
+    [CanvasRenderer, CanvasCompositeRenderer],
+]);
+
+// Any glycan.js renderer class with the composite overlays mixed in. The
+// drawing hooks follow the class's ancestry: SVGRenderer subclasses (e.g.
+// fiziko, heraldic) get the SVG ones, CanvasRenderer subclasses the Canvas
+// ones. A class descending from neither still draws its sugars, but the
+// overlays (arcs, wedges, highlights, badges) are no-ops.
+export function withComposite(RendererClass) {
+    let composite = compositeClasses.get(RendererClass);
+    if (!composite) {
+        if (extendsClass(RendererClass, SVGRenderer)) {
+            composite = SVGCompositeHooks(RendererClass);
+        } else if (extendsClass(RendererClass, CanvasRenderer)) {
+            composite = CanvasCompositeHooks(RendererClass);
+        } else {
+            composite = CompositeMixin(RendererClass);
+        }
+        compositeClasses.set(RendererClass, composite);
+    }
+    return composite;
+}

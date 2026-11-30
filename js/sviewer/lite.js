@@ -11,6 +11,7 @@ const LINKAGE_STROKE_DEFAULT_COLOR = 'rgba(125,125,125,1)';
 import { default as ImageSaver, prepare as prepareImage, download } from '../imagesaver';
 
 import Highlighter from '../highlighter';
+import { renderers, registerRenderer, resolveRenderer } from './renderers.js';
 
 import { default as repeatCallback, ModifiableRepeat } from '../autorepeat';
 
@@ -1526,38 +1527,8 @@ if (window.ShadyCSS) {
   ShadyCSS.prepareTemplate(tmpl, 'ccg-sviewer');
 }
 
-// Exported so index.js's SViewer (ccg-sviewer, the full/editable element)
-// can register its own extra renderer entries (text/fiziko/heraldic/legra/...)
-// directly into this SAME Map, rather than building a second, separate one -
-// a `ccg-sviewer-lite` element has its own `RegisteredRenderers` getter
-// reading this exact Map, so a renderer only registered on SViewer's own
-// (previously distinct) Map was silently invisible to every
-// <ccg-sviewer-lite>, falling back to plain SVGRenderer no matter what its
-// `renderer` attribute said. One shared Map means whichever of 'sviewer' or
-// 'sviewer/lite' ends up imported into a bundle, every renderer registered
-// anywhere in it is usable from any ccg-sviewer-lite/ccg-sviewer instance in
-// that same bundle.
-const renderers = new Map(Object.entries({
-  svg: SVGRenderer,
-  canvas: CanvasRenderer
-}));
-
-// Generic registration helper - no knowledge of any specific renderer, just a thin guard over
-// renderers.set(). Previously index.js was the one place that called .set() on this Map, for a
-// fixed list of names (text/fiziko/heraldic/.../celtic) - that made adding a new *-glycan.js
-// sibling package a PR against sviewer itself, and made sviewer depend on every renderer package
-// it listed, forever, whether a given consumer used it or not (see
-// workbench/plans/theme-takeover-architecture.md, Phase 5). Call this instead, from whichever
-// site/bundle actually wants a name available - each site's own renderers.js then only depends on
-// the renderer packages it actually lists. The guard exists because registration is now spread
-// across independent call sites instead of one reviewed list, so two unrelated callers silently
-// claiming the same name would otherwise be easy to miss.
-export function registerRenderer(name, loader) {
-  if (renderers.has(name)) {
-    console.warn(`ccg-sviewer: overwriting renderer registration for "${name}"`);
-  }
-  renderers.set(name, loader);
-}
+// The renderer registry lives in renderers.js, shared with glyco-viewer, so
+// a renderer registered once is usable from every element on the page.
 
 const scale_to_fit = function() {
   let padding = Object.assign({}, this.renderer.constructor.DEFAULT_PADDING || { top: 0, side: 0 });
@@ -1585,20 +1556,9 @@ class SViewer extends WrapHTML {
     return renderers;
   }
 
-  // A registry entry is either the renderer class itself, or (for
-  // renderers that pull in a whole extra library, e.g. the sketch/legra
-  // modes' roughjs/legra) a function returning a dynamic import() promise
-  // for it, so that library only loads the first time it's selected.
   async getRendererClass() {
     const name = this.hasAttribute('renderer') ? this.getAttribute('renderer') : null;
-    const entry = name ? this.constructor.RegisteredRenderers.get(name) : null;
-    if (!entry) {
-      if (name) {
-        console.warn(`ccg-sviewer-lite: unknown renderer "${name}", falling back to plain SVGRenderer - is whatever registers it imported on this page?`);
-      }
-      return SVGRenderer;
-    }
-    return typeof entry === 'function' && !entry.prototype ? await entry() : entry;
+    return resolveRenderer(name, this.constructor.RegisteredRenderers, 'ccg-sviewer-lite');
   }
   get SugarClass() {
     return this.#SUGAR_CLASS;
@@ -1902,4 +1862,4 @@ class SViewer extends WrapHTML {
 customElements.define('ccg-sviewer-lite',SViewer);
 
 export default SViewer;
-export { IupacSugar, renderers as RegisteredRenderers };
+export { IupacSugar, renderers as RegisteredRenderers, registerRenderer };
