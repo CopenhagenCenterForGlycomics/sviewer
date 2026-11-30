@@ -20,7 +20,8 @@
     ".": "./js/main.js",
     "./builder": "./js/builder.js",
     "./lite": "./js/sviewer/lite.js",
-    "./cache-sviewer": "./js/sviewer/cache-sviewer.js"
+    "./cache-sviewer": "./js/sviewer/cache-sviewer.js",
+    "./glyco-viewer": "./js/glycoviewer/GlycoViewerElement.js"
   },
   "devDependencies": {
     "@babel/core": "^7.29.7",
@@ -28,7 +29,9 @@
     "@babel/preset-env": "^7.29.7",
     "babel-loader": "^8.0.5",
     "commander": "^8.2.0",
+    "esbuild": "^0.25.10",
     "glycan.js": "github:CopenhagenCenterForGlycomics/glycan.js",
+    "jsdom": "^24.1.3",
     "svgdom": "^0.1.8",
     "webpack": "^5.99.9",
     "webpack-cli": "^7.3.1"
@@ -39,7 +42,9 @@
     "build-watch-web": "./node_modules/.bin/webpack --watch",
     "server": "python ./scripts/simplehttpserver",
     "start": "npm run-script build-watch-web & npm run-script server",
-    "validate": "npm ls"
+    "validate": "npm ls",
+    "test": "node --import ./test/setup.mjs --test 'test/*.test.mjs'",
+    "build-glycoviewer": "esbuild js/glycoviewer/GlycoViewerElement.js --bundle --format=esm --outfile=dist/glyco-viewer-element.js --loader:.svg=text"
   },
   "browserify": {
     "transform": [
