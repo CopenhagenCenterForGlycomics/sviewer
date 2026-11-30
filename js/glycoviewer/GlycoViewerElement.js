@@ -365,10 +365,25 @@ export class GlycoViewerElement extends HTMLElement {
     }
 }
 
+// The tag is registered as a thin subclass whose lifecycle callbacks call
+// super. customElements.define() captures a class's callbacks once, so
+// wrapping them on a prototype afterwards normally has no effect. Going
+// through super looks GlycoViewerElement's up at call time instead, so code
+// that wraps them on LifecycleBase after the element is defined (e.g.
+// hugo-theme-glyco's theme-takeover.js) does take effect. This mirrors
+// ccg-sviewer and its siblings, which reach ccg-sviewer-lite's class
+// through super.
+class RegisteredGlycoViewer extends GlycoViewerElement {
+    static get LifecycleBase() { return GlycoViewerElement; }
+    connectedCallback() { return super.connectedCallback(); }
+    disconnectedCallback() { return super.disconnectedCallback(); }
+    attributeChangedCallback(...args) { return super.attributeChangedCallback(...args); }
+}
+
 try {
     const _registry = (typeof window !== 'undefined' && window.customElements) || customElements;
     if (!_registry.get('ccg-glycoviewer')) {
-        _registry.define('ccg-glycoviewer', GlycoViewerElement);
+        _registry.define('ccg-glycoviewer', RegisteredGlycoViewer);
     }
 } catch (_) {}
 

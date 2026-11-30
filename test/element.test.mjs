@@ -254,3 +254,26 @@ test('re-connecting a disconnected element re-renders', () => {
         assert.ok(composite.root, 're-rendered after reconnect');
     });
 });
+
+test('lifecycle callbacks wrapped on LifecycleBase after define take effect', () => {
+    // hugo-theme-glyco's theme-takeover.js wraps these after the element is
+    // defined; the registered subclass reaches them through super.
+    const Registered = customElements.get('ccg-glycoviewer');
+    assert.strictEqual(Registered.LifecycleBase, GlycoViewerElement);
+    const proto = GlycoViewerElement.prototype;
+    const origConnected = proto.connectedCallback;
+    const origChanged = proto.attributeChangedCallback;
+    const seen = [];
+    proto.connectedCallback = function (...args) { seen.push('connected'); return origConnected.apply(this, args); };
+    proto.attributeChangedCallback = function (name, ...rest) { seen.push(`changed:${name}`); return origChanged.call(this, name, ...rest); };
+    try {
+        const el = document.createElement('ccg-glycoviewer');
+        document.body.appendChild(el);
+        el.setAttribute('renderer', 'svg');
+        el.remove();
+    } finally {
+        proto.connectedCallback = origConnected;
+        proto.attributeChangedCallback = origChanged;
+    }
+    assert.deepStrictEqual(seen, ['connected', 'changed:renderer']);
+});
