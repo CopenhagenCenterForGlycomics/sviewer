@@ -1527,7 +1527,7 @@ if (window.ShadyCSS) {
   ShadyCSS.prepareTemplate(tmpl, 'ccg-sviewer');
 }
 
-// The renderer registry lives in renderers.js, shared with glyco-viewer, so
+// The renderer registry lives in renderers.js, shared with ccg-glycoviewer, so
 // a renderer registered once is usable from every element on the page.
 
 const scale_to_fit = function() {

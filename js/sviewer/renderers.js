@@ -1,5 +1,5 @@
 // The one registry of renderer names, shared by every element that takes a
-// `renderer` attribute (ccg-sviewer-lite, ccg-sviewer and glyco-viewer), so
+// `renderer` attribute (ccg-sviewer-lite, ccg-sviewer and ccg-glycoviewer), so
 // a renderer registered once is usable from all of them.
 //
 // Sites register only the names they want, via registerRenderer(), from

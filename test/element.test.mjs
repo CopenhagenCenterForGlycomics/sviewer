@@ -22,23 +22,23 @@ function mount(el) {
     return () => { if (el.parentNode) el.parentNode.removeChild(el); };
 }
 
-// <glyco-viewer> custom element
+// <ccg-glycoviewer> custom element
 
 // ── Registration ───────────────────────────────────────────────────────────────
 
-test('element is registered as glyco-viewer', () => {
+test('element is registered as ccg-glycoviewer', () => {
     // In karma-webpack, two webpack bundles can each bundle GlycoViewerElement,
     // making instanceof unreliable. Test functional behaviour instead.
-    const el = document.createElement('glyco-viewer');
-    assert.ok(el.shadowRoot, 'createElement("glyco-viewer") produces a custom element with shadow DOM');
+    const el = document.createElement('ccg-glycoviewer');
+    assert.ok(el.shadowRoot, 'createElement("ccg-glycoviewer") produces a custom element with shadow DOM');
     assert.equal(el.shadowRoot.mode, 'open', 'shadow root is open');
     // Also confirm the registry API when available (may be falsy in some environments)
-    const registered = typeof customElements !== 'undefined' && customElements.get('glyco-viewer');
-    if (registered) assert.ok(registered, 'customElements.get("glyco-viewer") returns a constructor');
+    const registered = typeof customElements !== 'undefined' && customElements.get('ccg-glycoviewer');
+    if (registered) assert.ok(registered, 'customElements.get("ccg-glycoviewer") returns a constructor');
 });
 
 test('element has open shadow root', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     assert.ok(el.shadowRoot, 'shadowRoot accessible');
     assert.equal(el.shadowRoot.mode, 'open');
 });
@@ -46,7 +46,7 @@ test('element has open shadow root', () => {
 // ── Text content ───────────────────────────────────────────────────────────────
 
 test('text content: one sequence per line, each gets weight=1', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc\nNeuAc(a2-3)Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     return waitForRender(el).then(({ composite }) => {
@@ -58,7 +58,7 @@ test('text content: one sequence per line, each gets weight=1', () => {
 });
 
 test('text content: blank lines and leading/trailing whitespace are ignored', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = '\n  Gal(b1-4)GlcNAc  \n\n';
     const cleanup = mount(el);
     return waitForRender(el).then(({ composite }) => {
@@ -68,7 +68,7 @@ test('text content: blank lines and leading/trailing whitespace are ignored', ()
 });
 
 test('text content set after connect re-renders', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     return waitForRender(el).then(() => {
@@ -85,7 +85,7 @@ test('text content set after connect re-renders', () => {
 // ── .structures property ───────────────────────────────────────────────────────
 
 test('.structures property renders the given structures', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     const cleanup = mount(el);
     el.structures = [
         { sequence: 'Gal(b1-4)GlcNAc',              weight: 3 },
@@ -100,7 +100,7 @@ test('.structures property renders the given structures', () => {
 });
 
 test('.structures overrides text content', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     el.structures = [{ sequence: 'NeuAc(a2-3)Gal(b1-4)GlcNAc', weight: 1 }];
@@ -111,7 +111,7 @@ test('.structures overrides text content', () => {
 });
 
 test('.structures = [] clears the rendering', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.structures = [{ sequence: 'Gal(b1-4)GlcNAc', weight: 1 }];
     const cleanup = mount(el);
     return waitForRender(el).then(() => {
@@ -128,7 +128,7 @@ test('.structures = [] clears the rendering', () => {
 // ── .composite property ────────────────────────────────────────────────────────
 
 test('.composite property bypasses compose()', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     const pre = compose([{ sequence: 'Gal(b1-4)GlcNAc', weight: 1 }], { SugarClass: IupacSugar });
     const cleanup = mount(el);
     el.composite = pre;
@@ -142,24 +142,24 @@ test('.composite property bypasses compose()', () => {
 // ── Attribute reflection ───────────────────────────────────────────────────────
 
 test('mode attribute defaults to "single"', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     assert.equal(el.mode, 'single');
 });
 
 test('mode attribute can be set and read back', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.setAttribute('mode', 'differential');
     assert.equal(el.mode, 'differential');
 });
 
 test('conditions attribute parses comma-separated values', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.setAttribute('conditions', 'ctrl,treated');
     assert.deepEqual(el.conditions, ['ctrl', 'treated']);
 });
 
 test('attribute change triggers re-render', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     return waitForRender(el).then(() => {
@@ -175,7 +175,7 @@ test('attribute change triggers re-render', () => {
 // ── SVG output ────────────────────────────────────────────────────────────────
 
 test('shadow DOM contains an SVG element after render', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     return waitForRender(el).then(() => {
@@ -186,13 +186,13 @@ test('shadow DOM contains an SVG element after render', () => {
 });
 
 test('canvas part attribute present on wrapper div', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     const canvas = el.shadowRoot.querySelector('[part="canvas"]');
     assert.ok(canvas, 'wrapper div has part="canvas"');
 });
 
 test('composite part tokens exposed in shadow DOM after render', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     const cleanup = mount(el);
     return waitForRender(el).then(() => {
@@ -206,7 +206,7 @@ test('composite part tokens exposed in shadow DOM after render', () => {
 // ── Error handling ────────────────────────────────────────────────────────────
 
 test('incompatible sequences dispatch error event instead of throwing', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     // Two sequences with incompatible roots cause compose() to throw
     el.textContent = 'Gal(b1-4)GlcNAc\nFuc(a1-2)Gal';
     const cleanup = mount(el);
@@ -229,7 +229,7 @@ test('incompatible sequences dispatch error event instead of throwing', () => {
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
 test('disconnecting the element clears the renderer', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     document.body.appendChild(el);
     return waitForRender(el).then(() => {
@@ -242,7 +242,7 @@ test('disconnecting the element clears the renderer', () => {
 });
 
 test('re-connecting a disconnected element re-renders', () => {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     el.textContent = 'Gal(b1-4)GlcNAc';
     document.body.appendChild(el);
     return waitForRender(el).then(() => {

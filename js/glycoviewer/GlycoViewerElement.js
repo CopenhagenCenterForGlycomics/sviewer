@@ -41,7 +41,7 @@ const SHADOW_CSS = `
 }
 
 /* Theme variants: add the class to the element, e.g.
-   <glyco-viewer class="theme-dark">. Page styles on glyco-viewer itself
+   <ccg-glycoviewer class="theme-dark">. Page styles on ccg-glycoviewer itself
    still win over these. */
 
 /* Deuteranopia-safe palette */
@@ -202,7 +202,7 @@ export class GlycoViewerElement extends HTMLElement {
 
     async getRendererClass() {
         if (this._rendererClass) return this._rendererClass;
-        return resolveRenderer(this.renderer, this.constructor.RegisteredRenderers, 'glyco-viewer');
+        return resolveRenderer(this.renderer, this.constructor.RegisteredRenderers, 'ccg-glycoviewer');
     }
 
     /** Partial theme override merged on top of DEFAULT_THEME at construction time. */
@@ -367,8 +367,8 @@ export class GlycoViewerElement extends HTMLElement {
 
 try {
     const _registry = (typeof window !== 'undefined' && window.customElements) || customElements;
-    if (!_registry.get('glyco-viewer')) {
-        _registry.define('glyco-viewer', GlycoViewerElement);
+    if (!_registry.get('ccg-glycoviewer')) {
+        _registry.define('ccg-glycoviewer', GlycoViewerElement);
     }
 } catch (_) {}
 

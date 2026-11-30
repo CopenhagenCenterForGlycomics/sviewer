@@ -18,7 +18,7 @@ function waitForRender(el, ms = 2000) {
 }
 
 function viewer(attrs = {}) {
-    const el = document.createElement('glyco-viewer');
+    const el = document.createElement('ccg-glycoviewer');
     for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
     el.textContent = SEQUENCES;
     return el;
@@ -59,7 +59,7 @@ test('withComposite gives a CanvasRenderer subclass the Canvas hooks', () => {
     assert.notStrictEqual(Composite.prototype.renderArc, SVGCompositeRenderer.prototype.renderArc);
 });
 
-// ── <glyco-viewer> renderer selection ────────────────────────────────────────
+// ── <ccg-glycoviewer> renderer selection ────────────────────────────────────────
 
 test('no renderer attribute renders with the SVG composite renderer', async () => {
     const renderer = await renderedWith(viewer());
