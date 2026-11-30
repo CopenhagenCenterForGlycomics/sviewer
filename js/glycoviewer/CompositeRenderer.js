@@ -1,6 +1,7 @@
 'use strict';
 import SVGRenderer from 'glycan.js/svgrenderer';
 import CanvasRenderer from 'glycan.js/canvasrenderer';
+import { iconsReady } from 'glycan.js/canvascanvas';
 import extractShapes from 'glycan.js/renderers/hatching/extract-shapes';
 import { circleToPolygon, signedArea, unionAll } from 'glycan.js/polygon-union';
 import { DEFAULT_THEME, slug } from './CompositeTheme.js';
@@ -1040,10 +1041,65 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
 
 // Canvas drawing hooks for the composite overlays, for any CanvasRenderer subclass.
 const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRenderer) {
-    renderArc(container, position, opts) {
-        const ctx = this.element && this.element.context;
-        if (!ctx) return;
+    // CanvasRenderer clears and repaints the whole canvas on every paint(),
+    // by walking its tree of nodes (CanvasCanvas.js's RenderTree) and calling
+    // each node's render(canvas). So the overlays are nodes in that tree too,
+    // added to the sugar's own container: they repaint with the icons, in
+    // tree order, already in layout coordinates. Drawing them straight onto
+    // the canvas once would be wiped by the next paint().
+    //
+    // Residue icons draw asynchronously, once their image has loaded (even a
+    // cached one), so they land on top of anything drawn during the walk
+    // itself. Overlays that belong over the icons (arcs, wedges, badges)
+    // wait for this pass's icons first; highlights draw straight away, so
+    // they stay underneath.
+    _addOverlay(container, draw, { overIcons = true } = {}) {
+        const node = {
+            render: canvas => {
+                const ctx = canvas.getContext('2d');
+                if (overIcons) {
+                    iconsReady(canvas).then(() => draw(ctx));
+                } else {
+                    draw(ctx);
+                }
+            },
+        };
+        container.appendChild(node);
+        let nodes = this._overlays.get(container);
+        if (!nodes) {
+            nodes = [];
+            this._overlays.set(container, nodes);
+        }
+        nodes.push(node);
+        return node;
+    }
 
+    get _overlays() {
+        if (!this._overlayNodes) this._overlayNodes = new WeakMap();
+        return this._overlayNodes;
+    }
+
+    // A second refresh() would otherwise add a second set of overlays on top
+    // of the first.
+    renderDecorations(container, sugar, SCALE) {
+        for (const node of this._overlays.get(container) || []) {
+            if (node.parent) node.parent.remove(node);
+        }
+        this._overlays.delete(container);
+        super.renderDecorations(container, sugar, SCALE);
+    }
+
+    // CanvasRenderer.refresh() has already painted by the time the mixin adds
+    // the overlays, so paint once more to show them.
+    refresh() {
+        return super.refresh().then(() => this.paint());
+    }
+
+    renderArc(container, position, opts) {
+        this._addOverlay(container, ctx => this._drawArc(ctx, position, opts));
+    }
+
+    _drawArc(ctx, position, opts) {
         const cx = position.x + position.width / 2;
         const cy = opts.direction === 'up' ? position.y : position.y + position.height;
         const r  = position.width * this.theme.arcRadiusFactor;
@@ -1079,9 +1135,10 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     renderArcThickness(container, position, opts) {
-        const ctx = this.element && this.element.context;
-        if (!ctx) return;
+        this._addOverlay(container, ctx => this._drawArcThickness(ctx, position, opts));
+    }
 
+    _drawArcThickness(ctx, position, opts) {
         const cx = position.x + position.width / 2;
         const cy = position.y + 0.5 * position.height;
         const r  = position.width * this.theme.arcRadiusFactor;
@@ -1128,9 +1185,10 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     renderWedge(container, position, opts) {
-        const ctx = this.element && this.element.context;
-        if (!ctx) return;
+        this._addOverlay(container, ctx => this._drawWedge(ctx, position, opts));
+    }
 
+    _drawWedge(ctx, position, opts) {
         const cx = position.x + position.width / 2;
         const cy = position.y + position.height / 2;
         const r  = position.width * this.theme.wedgeLengthFactor;
@@ -1172,8 +1230,13 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     renderHighlightBackground(container, items, opts) {
-        const ctx = this.element && this.element.context;
-        if (!ctx || !items || items.length === 0) return;
+        if (!items || items.length === 0) return;
+        // Behind the residue icons, like the SVG backend's sendToBack().
+        const node = this._addOverlay(container, ctx => this._drawHighlightBackground(ctx, items, opts), { overIcons: false });
+        container.sendToBack(node);
+    }
+
+    _drawHighlightBackground(ctx, items, opts) {
 
         // Every item (a residue's shape, or a neck bridging two of them) is a
         // Path2D built from the same subpath builders as the SVG backend.
@@ -1243,9 +1306,10 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     renderResidueBadge(container, position, text, corner, opts) {
-        const ctx = this.element && this.element.context;
-        if (!ctx) return;
+        this._addOverlay(container, ctx => this._drawResidueBadge(ctx, position, text, corner, opts));
+    }
 
+    _drawResidueBadge(ctx, position, text, corner, opts) {
         const { x, y } = cornerXY(position, corner, opts.offset || 2);
         const fontSize   = opts.fontSize || 12;
         const fontFamily = opts.fontFamily || 'sans-serif';
