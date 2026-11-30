@@ -11,6 +11,12 @@ import {
 
 const SVGNS = 'http://www.w3.org/2000/svg';
 
+// Clip-path ids share one namespace per document (or shadow root), so the
+// counter lives at module level: a per-call counter plus a timestamp gave two
+// highlights drawn in the same millisecond the same id, and the second one
+// was clipped by the first one's rect.
+let motifClipCounter = 0;
+
 function resolveColormap(colormap, value, range) {
     const [lo, hi] = range;
     const mid = (lo + hi) / 2;
@@ -887,9 +893,8 @@ class SVGCompositeRendererClass extends CompositeMixin(SVGRenderer) {
         this._addPart(group.element, 'highlight', `highlight-${motifSlug}`);
 
         const doc = group.element.ownerDocument;
-        let clipCounter = 0;
         const applyClip = (el, clipRect) => {
-            const id = `gjs-motif-clip-${Date.now().toString(36)}-${clipCounter++}`;
+            const id = `gjs-motif-clip-${motifClipCounter++}`;
             const clipPath = doc.createElementNS(SVGNS, 'clipPath');
             clipPath.setAttribute('id', id);
             const rect = doc.createElementNS(SVGNS, 'rect');
