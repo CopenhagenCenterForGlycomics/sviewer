@@ -26,7 +26,11 @@ export const DEFAULT_THEME = Object.freeze({
     arcStrokeWidth:       3,
     arcRadiusFactor:      0.6,
     arcMinThickness:      2,
-    arcMaxThickness:      10,
+    arcMaxThickness:      18,
+    // Angular width of a sialic acid arc. 80 degrees leaves a 10 degree gap
+    // between the 2-3 and 2-6 arcs on one residue (45 degrees either side
+    // of the top).
+    arcAngleWidth:        80 * Math.PI / 180,
     arcUnknownLinkageDash:'3,2',
 
     wedgeColorFuc:        '#e74c3c',

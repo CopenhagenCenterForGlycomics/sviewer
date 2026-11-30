@@ -415,7 +415,7 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
                 angle: linkageAngle(linkage),
                 fillFraction,
                 color,
-                arcLength: Math.PI / 3,
+                arcLength: this.theme.arcAngleWidth,
                 species: kid.identifier.toLowerCase(),
                 identifier: kid.identifier,
                 anomer: kid.anomer,
