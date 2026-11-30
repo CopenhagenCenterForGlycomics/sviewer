@@ -297,6 +297,11 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
 
     setResidueStroke(residueElement, strokeSpec) {}
 
+    // Shows a residue (and the linkage to its parent) as not present in the
+    // selected glycans, without moving it. `rendered` is this.rendered's
+    // entry for the residue ({ residue: icon, linkage }).
+    markResidueAbsent(rendered) {}
+
     constructor(element, layout, options = {}) {
         super(element,layout);
         this.theme = Object.assign({}, DEFAULT_THEME, options.theme || {});
@@ -318,7 +323,48 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
             badges:                 options.badges || false,
             log2fcRange:            options.log2fcRange || [-3, 3],
             motifColorFn:           options.motifColorFn || null,
+            // Only count these input glycans (indexes into what compose()
+            // was given), e.g. those carrying a clicked branch; null counts
+            // all. The structure and its layout don't change, so a
+            // selection only changes what is drawn on the same positions.
+            selection:              options.selection || null,
+            // Each input glycan's weights ({ condition: weight }), indexed as
+            // above, so a selection can re-add them. Without these, every
+            // glycan counts as weight 1 within a selection.
+            sourceWeights:          options.sourceWeights || null,
+            // The branch labels whose glycans are selected, drawn marked.
+            selectedBranches:       options.selectedBranches || [],
         };
+    }
+
+    get _condition() {
+        return (this.compositeOptions.conditions && this.compositeOptions.conditions[0]) || 'default';
+    }
+
+    // A residue's weight for the drawn condition, counting only the selected
+    // input glycans. Cost: one pass over the residue's source glycans.
+    _weightOf(res, cond = this._condition) {
+        const selection = this.compositeOptions.selection;
+        if (!selection) return (res.getTag(WEIGHT) || {})[cond] || 0;
+        const weights = this.compositeOptions.sourceWeights;
+        let total = 0;
+        for (const i of res.getTag(SOURCES) || []) {
+            if (!selection.has(i)) continue;
+            total += weights && weights[i] ? (weights[i][cond] || 0) : 1;
+        }
+        return total;
+    }
+
+    // The fraction of the (selected) glycans' weight that has this residue.
+    // The root is in every glycan, so its weight is the total.
+    _shareOf(res, sugar) {
+        const total = sugar.root ? this._weightOf(sugar.root) : 0;
+        return total > 0 ? this._weightOf(res) / total : 0;
+    }
+
+    // In a selection, a residue none of the selected glycans has.
+    _isAbsent(res) {
+        return !!this.compositeOptions.selection && this._weightOf(res) === 0;
     }
 
     refresh() {
@@ -339,7 +385,7 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         const icon = super.renderIcon(container, identifier, residue, sugar);
         if (!icon) return icon;
 
-        const fillSpec = this._computeFillSpec(residue);
+        const fillSpec = this._computeFillSpec(residue, sugar);
         this.setResidueFill(icon, fillSpec);
 
         const strokeSpec = this._computeStrokeSpec(residue);
@@ -360,6 +406,12 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
                 width:  rawPos.width * SCALE,
                 height: rawPos.height * SCALE,
             };
+            if (this._isAbsent(res)) {
+                const rendered = this.rendered && this.rendered.get(res);
+                if (rendered) this.markResidueAbsent(rendered);
+                this._renderBranchLabelFor(container, sugar, res, pos);
+                continue;
+            }
             this._renderArcsFor(container, sugar, res, pos);
             this._renderWedgesFor(container, sugar, res, pos);
             this._renderBranchLabelFor(container, sugar, res, pos);
@@ -388,8 +440,8 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         const mode = this.compositeOptions.mode;
         const cond = (this.compositeOptions.conditions && this.compositeOptions.conditions[0]) || 'default';
         if (mode === 'single') {
-            const childWeight  = (child.getTag(WEIGHT)  || {})[cond] || 0;
-            const parentWeight = (parent.getTag(WEIGHT) || {})[cond] || 1;
+            const childWeight  = this._weightOf(child, cond);
+            const parentWeight = this._weightOf(parent, cond) || 1;
             return Math.min(1, childWeight / parentWeight);
         }
         if (mode === 'differential') {
@@ -474,6 +526,7 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         for (const res of sugar.composition()) {
             const motifs = res.getTag(HIGHLIGHT);
             if (!motifs || motifs.length === 0) continue;
+            if (this._isAbsent(res)) continue;
             for (const motif of motifs) {
                 if (!residuesByMotif.has(motif)) residuesByMotif.set(motif, new Set());
                 residuesByMotif.get(motif).add(res);
@@ -607,11 +660,16 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         }
     }
 
+    // The branch's letter and the percentage of the (selected) glycans'
+    // weight that has it, e.g. "V 40%".
     _renderBranchLabelFor(container, sugar, residue, pos) {
         const label = residue.getTag(BRANCH);
         if (!label) return;
-        this.renderResidueBadge(container, pos, label, this.theme.branchLabelCorner, {
+        const percent = Math.round(this._shareOf(residue, sugar) * 100);
+        this.renderResidueBadge(container, pos, `${label} ${percent}%`, this.theme.branchLabelCorner, {
             kind: 'branch-label',
+            branch: label,
+            selected: this.compositeOptions.selectedBranches.includes(label),
             fontSize: this.theme.branchLabelFontSize,
             fontFamily: this.theme.branchLabelFontFamily,
             fontWeight: this.theme.branchLabelFontWeight,
@@ -621,9 +679,11 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
     }
 
     _renderBadgeFor(container, sugar, residue, pos) {
-        const count = residue.getTag(SOURCES);
-        if (count == null) return;
-        const text = String(count instanceof Set ? count.size : count);
+        const sources = residue.getTag(SOURCES);
+        if (sources == null) return;
+        const selection = this.compositeOptions.selection;
+        const list = sources instanceof Set ? [...sources] : [];
+        const text = String(selection ? list.filter(i => selection.has(i)).length : (sources instanceof Set ? sources.size : sources));
         this.renderResidueBadge(container, pos, text, this.theme.countBadgeCorner, {
             kind: 'count',
             fontSize: this.theme.countBadgeFontSize,
@@ -633,13 +693,14 @@ export const CompositeMixin = (BaseRenderer) => class extends BaseRenderer {
         });
     }
 
-    _computeFillSpec(residue) {
+    _computeFillSpec(residue, sugar) {
         const mode = this.compositeOptions.mode;
         const cond = (this.compositeOptions.conditions && this.compositeOptions.conditions[0]) || 'default';
 
         if (mode === 'single') {
-            const saturation = (residue.getTag(SATURATION) || {})[cond];
-            if (saturation == null) return { type: 'solid', color: null, opacity: 1 };
+            if ((residue.getTag(SATURATION) || {})[cond] == null) return { type: 'solid', color: null, opacity: 1 };
+            // The residue's share of the (selected) glycans' weight.
+            const saturation = sugar ? this._shareOf(residue, sugar) : residue.getTag(SATURATION)[cond];
             return {
                 type: 'desaturated',
                 saturation,
@@ -965,17 +1026,79 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
         if (!label) return;
 
         if (opts.kind === 'branch-label') {
+            const branch = opts.branch || text;
             this._emitStyledAttribute(label, 'fill', '--gjs-composite-branch-label-color', opts.color || this.theme.branchLabelColor);
             this._emitStyledAttribute(label, 'fontSize', '--gjs-composite-branch-label-font-size', (opts.fontSize || 12) + 'px');
             this._emitStyledAttribute(label, 'fontFamily', '--gjs-composite-branch-label-font-family', opts.fontFamily || this.theme.branchLabelFontFamily);
             this._emitStyledAttribute(label, 'fontWeight', '--gjs-composite-branch-label-font-weight', opts.fontWeight || this.theme.branchLabelFontWeight);
-            this._addPart(label, 'branch-label', `branch-label-${text}`);
+            this._addPart(label, 'branch-label', `branch-label-${branch}`);
+            this._wrapInPill(label, branch, text, opts);
         } else if (opts.kind === 'count') {
             this._emitStyledAttribute(label, 'fill', '--gjs-composite-count-badge-color', opts.color || this.theme.countBadgeColor);
             this._emitStyledAttribute(label, 'fontSize', '--gjs-composite-count-badge-font-size', (opts.fontSize || 10) + 'px');
             this._addPart(label, 'count-badge');
         } else if (opts.kind === 'significance') {
             this._addPart(label, 'significance-badge');
+        }
+    }
+
+    // A branch label sits on a pill like sviewer's palette buttons: the
+    // page's button colour (--gjs-composite-branch-pill-background, which
+    // <ccg-glycoviewer> sets from --button-default-background-color), a thin
+    // border and a drop shadow; the element's stylesheet picks a black or
+    // white text colour for it. The pill and its text are one clickable group
+    // carrying data-branch, which the element uses to select the branch's
+    // glycans. The sugar's group has pointer-events off (setupContainer), so
+    // they're turned back on here.
+    _wrapInPill(label, branch, text, opts) {
+        const doc = label.ownerDocument;
+        const fontSize = opts.fontSize || 12;
+        const group = doc.createElementNS(SVGNS, 'g');
+        const pill = doc.createElementNS(SVGNS, 'rect');
+        label.parentNode.insertBefore(group, label);
+        group.appendChild(pill);
+        group.appendChild(label);
+
+        // The text's own box when it can be measured (not in jsdom), else an
+        // estimate from the font size.
+        let box = null;
+        try { box = label.getBBox(); } catch (_) { box = null; }
+        if (!box || !box.width) {
+            const x = parseFloat(label.getAttribute('x')) || 0;
+            const y = parseFloat(label.getAttribute('y')) || 0;
+            box = { x, y: y - fontSize * 0.8, width: text.length * fontSize * 0.6, height: fontSize };
+        }
+        const padX = fontSize * 0.45;
+        const padY = fontSize * 0.2;
+        const height = box.height + 2 * padY;
+        pill.setAttribute('x', box.x - padX);
+        pill.setAttribute('y', box.y - padY);
+        pill.setAttribute('width', box.width + 2 * padX);
+        pill.setAttribute('height', height);
+        pill.setAttribute('rx', height / 2);
+        this._emitStyledAttribute(pill, 'fill', '--gjs-composite-branch-pill-background', this.theme.branchPillBackground);
+        this._emitStyledAttribute(pill, 'stroke', '--gjs-composite-branch-pill-border', this.theme.branchPillBorder);
+        // A 1px screen border however far the drawing is zoomed.
+        pill.style.strokeWidth = '1px';
+        pill.style.vectorEffect = 'non-scaling-stroke';
+        this._addPart(pill, 'branch-pill');
+
+        // The site's button shadow (glycosuite.css button.glyco): offset
+        // size + 1px, blur size, in the page's --drop-shadow-color. Lengths
+        // in a filter on an SVG element are in the drawing's units, so they
+        // are multiplied by --gjs-px (drawing units per screen pixel, which
+        // <ccg-glycoviewer> keeps up to date) to stay true screen pixels.
+        const size = 'var(--gjs-composite-branch-pill-shadow-size, 3px)';
+        const px = 'var(--gjs-px, 1)';
+        group.style.filter = `drop-shadow(calc((${size} + 1px) * ${px}) calc((${size} + 1px) * ${px}) calc(${size} * ${px}) var(--drop-shadow-color, ${this.theme.branchPillShadow}))`;
+        group.setAttribute('data-branch', branch);
+        group.style.pointerEvents = 'auto';
+        group.style.cursor = 'pointer';
+        if (opts.selected) {
+            group.style.setProperty('--gjs-composite-branch-pill-background',
+                `var(--gjs-composite-branch-pill-selected-background, ${this.theme.branchPillSelectedBackground})`);
+            group.setAttribute('data-selected', '');
+            this._addPart(pill, 'branch-pill-selected');
         }
     }
 
@@ -1010,6 +1133,15 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
             this._emitStyledAttribute(el, 'stroke', '--gjs-composite-nonsig-stroke-color', strokeSpec.color);
             el.style.strokeDasharray = this.theme.nonSignificantStrokeDash;
             this._addPart(el, 'residue-not-significant');
+        }
+    }
+
+    markResidueAbsent(rendered) {
+        const opacity = String(this.theme.absentResidueOpacity);
+        for (const drawn of [rendered.residue, rendered.linkage]) {
+            if (!drawn || !drawn.element) continue;
+            drawn.element.style.opacity = opacity;
+            this._addPart(drawn.element, 'residue-absent');
         }
     }
 };
@@ -1062,6 +1194,12 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     _cssColor(ctx, varName, fallback) {
         if (!this.useCssVariables) return fallback;
         return Canvas.resolveColor(ctx.canvas, `var(${varName}, ${fallback})`);
+    }
+
+    // Whether the page or element sets a CSS variable at all.
+    _cssVarIsSet(ctx, varName) {
+        if (!this.useCssVariables || !ctx.canvas || !ctx.canvas.isConnected) return false;
+        return getComputedStyle(ctx.canvas).getPropertyValue(varName).trim() !== '';
     }
 
     // A numeric CSS variable (e.g. the motif opacity), else the fallback.
@@ -1303,6 +1441,45 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         this._addOverlay(container, ctx => this._drawResidueBadge(ctx, position, text, corner, opts));
     }
 
+    // The SVG backend's branch-label pill, drawn directly: background,
+    // border, drop shadow, and black or white text by the background's
+    // lightness. Not clickable on canvas.
+    _drawPill(ctx, x, y, text, fontSize, selected) {
+        const background = selected
+            ? this._cssColor(ctx, '--gjs-composite-branch-pill-selected-background', this.theme.branchPillSelectedBackground)
+            : this._cssColor(ctx, '--gjs-composite-branch-pill-background', this.theme.branchPillBackground);
+        const width = ctx.measureText(text).width;
+        const padX = fontSize * 0.45;
+        const padY = fontSize * 0.2;
+        const top = y - fontSize * 0.8 - padY;
+        const height = fontSize + 2 * padY;
+
+        ctx.beginPath();
+        ctx.roundRect(x - padX, top, width + 2 * padX, height, height / 2);
+        // The site's button shadow, as in the SVG backend. Canvas shadow
+        // offsets are in canvas pixels, unaffected by the drawing's scale.
+        const shadowSize = this._cssNumber(ctx, '--gjs-composite-branch-pill-shadow-size', 3);
+        ctx.shadowColor = this._cssColor(ctx, '--drop-shadow-color', this.theme.branchPillShadow);
+        ctx.shadowOffsetX = ctx.shadowOffsetY = shadowSize + 1;
+        ctx.shadowBlur = shadowSize;
+        ctx.fillStyle = background;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.lineWidth = fontSize * 0.06;
+        ctx.strokeStyle = this._cssColor(ctx, '--gjs-composite-branch-pill-border', this.theme.branchPillBorder);
+        ctx.stroke();
+
+        // The label colour if set, else the site's button text colour, else
+        // black or white by the pill's lightness.
+        const textColor = this._cssVarIsSet(ctx, '--gjs-composite-branch-label-color')
+            ? this._cssColor(ctx, '--gjs-composite-branch-label-color', '#fff')
+            : this._cssVarIsSet(ctx, '--foreground-color')
+                ? this._cssColor(ctx, '--foreground-color', '#fff')
+                : (isLight(background) ? '#000' : '#fff');
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, x, y);
+    }
+
     _drawResidueBadge(ctx, position, text, corner, opts) {
         const { x, y } = cornerXY(position, corner, opts.offset || 2);
         const fontSize   = opts.fontSize || 12;
@@ -1315,6 +1492,11 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
         const color = opts.color || '#222';
         ctx.save();
         ctx.font = `${fontWeight} ${fontSize}px ${fontFamily}`;
+        if (opts.kind === 'branch-label') {
+            this._drawPill(ctx, x, y, text, fontSize, opts.selected);
+            ctx.restore();
+            return;
+        }
         ctx.fillStyle = colorVar ? this._cssColor(ctx, colorVar, color) : color;
         ctx.fillText(text, x, y);
         ctx.restore();
@@ -1335,6 +1517,19 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
 
 export const SVGCompositeRenderer    = SVGCompositeHooks(SVGRenderer);
 export const CanvasCompositeRenderer = CanvasCompositeHooks(CanvasRenderer);
+
+// Whether a resolved colour (#rrggbb) is light enough for black text, by
+// relative luminance: close to the oklch lightness 0.7 threshold the SVG
+// stylesheet uses.
+function isLight(color) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i.exec(color || '');
+    if (!m) return false;
+    const [r, g, b] = m.slice(1).map(h => {
+        const c = parseInt(h, 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.36;
+}
 
 const BADGE_COLOR_VARS = {
     'branch-label': '--gjs-composite-branch-label-color',

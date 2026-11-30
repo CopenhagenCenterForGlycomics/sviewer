@@ -39,17 +39,25 @@ export const DEFAULT_THEME = Object.freeze({
 
     branchLabelColor:      '#222',
     branchLabelFontFamily: 'sans-serif',
-    branchLabelFontSize:   12,
+    branchLabelFontSize:   26,
+    // The pill behind each branch label (sviewer palette-button style).
+    branchPillBackground:         '#555',
+    branchPillSelectedBackground: 'grey',
+    branchPillBorder:             'rgba(0, 0, 0, 0.35)',
+    branchPillShadow:             'rgba(50, 50, 0, 0.5)',
     branchLabelFontWeight: 'bold',
     branchLabelCorner:     'top-right',
     branchLabelOffset:     2,
 
     countBadgeColor:      '#0066cc',
-    countBadgeFontSize:   10,
+    countBadgeFontSize:   22,
     countBadgeFontFamily: 'sans-serif',
     countBadgeCorner:     'bottom-left',
 
     saturationMinOpacity: 0.15,
+    // A residue none of the selected glycans has (a clicked branch label),
+    // with its linkage, stays in place this faint.
+    absentResidueOpacity: 0.12,
     saturationMode:       'opacity',
 
     divergingColormap:              'RdBu',

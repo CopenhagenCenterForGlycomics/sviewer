@@ -3,10 +3,14 @@ import Sugar from 'glycan.js/sugar';
 import { IO as Iupac } from 'glycan.js/iupac';
 import { SugarAwareLayout } from 'glycan.js';
 import { compose } from 'glycan.js/compositor';
+import { BRANCH, SOURCES } from 'glycan.js/composite';
 import { withComposite } from './CompositeRenderer.js';
 import { renderers, resolveRenderer } from '../sviewer/renderers.js';
 
 class IupacSugar extends Iupac(Sugar) {}
+
+// Margin around the drawing, in residue widths (SVGRenderer.scaleToFit).
+const FIT_PADDING = { side: 0.25, top: 0.25 };
 
 // Shadow-DOM stylesheet: the default --gjs-composite-* variables plus theme
 // variants. Page styles can override the variables on the element, and
@@ -33,12 +37,19 @@ const SHADOW_CSS = `
     --gjs-composite-motif-heparan-repeat:      light-dark(#a7f3d0, #085236);
     --gjs-composite-motif-chondroitin-repeat:  light-dark(#86efac, #084e15);
     --gjs-composite-motif-keratan-repeat:      light-dark(#fbbf24, #7b4e00);
-    --gjs-composite-branch-label-color:        light-dark(#222, var(--text-color, #e6e3ec));
-    --gjs-composite-branch-label-font-size:    12px;
+    /* Branch-label pills take the site's button styling (glycosuite.css
+       button.glyco): its background, the darker active/hover colour, its
+       border and shadow size. sviewer's --button-default-background-color
+       still overrides the background, as on its palette buttons. */
+    --gjs-composite-branch-pill-background:    var(--button-default-background-color, var(--darker-medium-main-color, #555));
+    --gjs-composite-branch-pill-selected-background: var(--darker-main-color, var(--selection-color, grey));
+    --gjs-composite-branch-pill-border:        var(--main-border-color, rgba(0, 0, 0, 0.35));
+    --gjs-composite-branch-pill-shadow-size:   3px;
+    --gjs-composite-branch-label-font-size:    26px;
     --gjs-composite-branch-label-font-family:  sans-serif;
     --gjs-composite-branch-label-font-weight:  bold;
     --gjs-composite-count-badge-color:         light-dark(#0066cc, #60a5fa);
-    --gjs-composite-count-badge-font-size:     10px;
+    --gjs-composite-count-badge-font-size:     22px;
     --gjs-composite-sig-stroke-color:          light-dark(#222, #ffffff);
     --gjs-composite-sig-stroke-width:          2px;
     --gjs-composite-nonsig-stroke-color:       light-dark(#999, #888888);
@@ -62,7 +73,6 @@ const SHADOW_CSS = `
     --gjs-composite-motif-heparan-repeat:      #77ccaa;
     --gjs-composite-motif-chondroitin-repeat:  #66bb66;
     --gjs-composite-motif-keratan-repeat:      #ddaa33;
-    --gjs-composite-branch-label-color:        #000000;
     --gjs-composite-sig-stroke-color:          #000000;
 }
 
@@ -83,6 +93,7 @@ const SHADOW_CSS = `
     --gjs-composite-motif-chondroitin-repeat:  #cccccc;
     --gjs-composite-motif-keratan-repeat:      #eeeeee;
     --gjs-composite-branch-label-color:        #000000;
+    --gjs-composite-branch-pill-background:    #ffffff;
     --gjs-composite-sig-stroke-color:          #000000;
     --gjs-composite-sig-stroke-width:          2px;
     --gjs-composite-nonsig-stroke-color:       #666666;
@@ -109,7 +120,33 @@ svg text:not([fill]) {
     fill: light-dark(black, var(--text-color, #e6e3ec));
 }
 
+/* Branch labels sit on pills. Their text is the site's button text colour
+   (--foreground-color); without one, black or white by the pill's
+   lightness, as on sviewer's palette buttons, worked out on the text itself
+   so it follows hover and selection. --gjs-composite-branch-label-color
+   still overrides both. */
+[data-branch] text {
+    fill: var(--gjs-composite-branch-label-color, var(--foreground-color, white)) !important;
+}
+@supports (color: oklch(from red l c h)) {
+    [data-branch] text {
+        fill: var(--gjs-composite-branch-label-color, var(--foreground-color,
+            oklch(from var(--gjs-composite-branch-pill-background) clamp(0, (0.7 / l - 1) * infinity, 1) 0 h))) !important;
+    }
+}
+[data-branch]:hover {
+    --gjs-composite-branch-pill-background: var(--gjs-composite-branch-pill-selected-background);
+}
+
 .canvas {
+    width: 100%;
+    height: 100%;
+}
+/* The renderer's SVG fills the box exactly, so the drawing is fitted to the
+   element's size (scaleToFit's viewBox, "meet") instead of growing past it
+   with the drawing's own aspect ratio. */
+.canvas > svg {
+    display: block;
     width: 100%;
     height: 100%;
 }
@@ -156,9 +193,43 @@ export class GlycoViewerElement extends HTMLElement {
         // Bumped on every render, so a render still waiting on its renderer
         // class can tell a later one has started and give up.
         this._renderCount        = 0;
+        // The selected branch labels (e.g. ['V', 'Y']): only glycans carrying
+        // all of them are counted. Cleared whenever the glycans change, since
+        // the letters can then mean different branches.
+        this._selectedBranches   = [];
+
+        // Keeps --gjs-px (drawing units per screen pixel) current as the
+        // element resizes, for things drawn in true screen pixels (the
+        // branch pills' shadows).
+        this._resizeObserver = typeof ResizeObserver !== 'undefined'
+            ? new ResizeObserver(() => this._updatePixelScale())
+            : null;
 
         // Watch for text-content changes on the light-DOM side
-        this._observer = new MutationObserver(() => this._scheduleRender());
+        this._observer = new MutationObserver(() => {
+            this._selectedBranches = [];
+            this._scheduleRender();
+        });
+
+        // Click a branch label to select just that branch (again to clear
+        // it); shift-click to add it to, or take it out of, the selection.
+        // A click anywhere else clears the selection.
+        this._canvas.addEventListener('click', (ev) => {
+            const label = ev.composedPath().find(node => node.getAttribute && node.hasAttribute('data-branch'));
+            const current = this._selectedBranches;
+            if (!label) {
+                if (current.length) this.selectedBranches = [];
+                return;
+            }
+            const branch = label.getAttribute('data-branch');
+            if (ev.shiftKey) {
+                this.selectedBranches = current.includes(branch)
+                    ? current.filter(b => b !== branch)
+                    : [...current, branch];
+            } else {
+                this.selectedBranches = (current.length === 1 && current[0] === branch) ? [] : [branch];
+            }
+        });
     }
 
     // ── Property API ────────────────────────────────────────────────────────────
@@ -167,6 +238,7 @@ export class GlycoViewerElement extends HTMLElement {
     set structures(value) {
         this._explicitStructures = (value && value.length > 0) ? value : null;
         this._explicitComposite  = null;
+        this._selectedBranches   = [];
         this._scheduleRender();
     }
     get structures() { return this._explicitStructures; }
@@ -175,6 +247,7 @@ export class GlycoViewerElement extends HTMLElement {
     set composite(value) {
         this._explicitComposite  = value || null;
         this._explicitStructures = null;
+        this._selectedBranches   = [];
         this._scheduleRender();
     }
     get composite() { return this._explicitComposite; }
@@ -201,6 +274,25 @@ export class GlycoViewerElement extends HTMLElement {
         if (this._rendererClass) return this._rendererClass;
         return resolveRenderer(this.renderer, this.constructor.RegisteredRenderers, 'ccg-glycoviewer');
     }
+
+    /**
+     * The selected branch labels (e.g. ['V', 'Y']): only glycans carrying all
+     * of them are counted; [] counts all. The drawing keeps its layout:
+     * residues the selected glycans lack are faded in place, and percentages
+     * are of the selected glycans. Fires `branchselect` with { branches }.
+     */
+    set selectedBranches(value) {
+        const branches = [...new Set(value || [])];
+        const current = this._selectedBranches;
+        if (branches.length === current.length && branches.every((b, i) => b === current[i])) return;
+        this._selectedBranches = branches;
+        this.dispatchEvent(new CustomEvent('branchselect', {
+            detail: { branches },
+            bubbles: true, composed: true,
+        }));
+        this._scheduleRender();
+    }
+    get selectedBranches() { return [...this._selectedBranches]; }
 
     /** Partial theme override merged on top of DEFAULT_THEME at construction time. */
     set theme(value) {
@@ -235,11 +327,13 @@ export class GlycoViewerElement extends HTMLElement {
 
     connectedCallback() {
         this._observer.observe(this, { childList: true, characterData: true, subtree: true });
+        if (this._resizeObserver) this._resizeObserver.observe(this);
         this._scheduleRender();
     }
 
     disconnectedCallback() {
         this._observer.disconnect();
+        if (this._resizeObserver) this._resizeObserver.disconnect();
         this._destroyRenderer();
     }
 
@@ -274,9 +368,13 @@ export class GlycoViewerElement extends HTMLElement {
 
         // Resolve composite
         let composite = this._explicitComposite;
+        // Each input glycan's weights, by compose() index, for counting a
+        // selection. Unknown for a pre-built composite (each counts as 1).
+        let sourceWeights = null;
 
         if (!composite) {
             const structures = this._explicitStructures || this._parseTextStructures();
+            sourceWeights = structures.map(s => s.weights || { default: s.weight ?? 1 });
             if (!structures || structures.length === 0) {
                 this._destroyRenderer();
                 return;
@@ -300,7 +398,25 @@ export class GlycoViewerElement extends HTMLElement {
 
         this._destroyRenderer();
 
+        // The selected branches' glycans: those containing every selected
+        // branch's residue. Letters not in this composite are ignored.
+        // Cost: one pass over the residues, plus one per selected branch.
+        let selection = null;
+        const selectedBranches = [];
+        for (const branch of this._selectedBranches) {
+            const branchResidue = composite.composition().find(res => res.getTag(BRANCH) === branch);
+            if (!branchResidue) continue;
+            selectedBranches.push(branch);
+            const sources = branchResidue.getTag(SOURCES) || new Set();
+            selection = selection
+                ? new Set([...selection].filter(i => sources.has(i)))
+                : new Set(sources);
+        }
+
         const options = {
+            selection,
+            sourceWeights,
+            selectedBranches,
             mode:                  this.mode,
             conditions:            this.conditions,
             colormap:              this.getAttribute('colormap')               || undefined,
@@ -325,21 +441,33 @@ export class GlycoViewerElement extends HTMLElement {
 
         const refreshP = renderer.refresh();
 
-        try {
-            renderer.scaleToFit();
-        } catch (_) {
-            // scaleToFit() reads the rendered SVG's getBBox(), which some minimal
-            // SVG environments (e.g. jsdom) don't implement. It's cosmetic viewBox
-            // autosizing, so skip it rather than fail the whole render.
-        }
-
-        Promise.all([refreshP]).then(() => {
+        refreshP.then(() => {
             if (this._renderer !== renderer) return; // superseded by a later render
+            // Fit once the overlays (labels, arcs) are drawn too, so they're
+            // inside the view, with a quarter-residue margin.
+            try {
+                renderer.scaleToFit(FIT_PADDING);
+                this._updatePixelScale();
+            } catch (_) {
+                // scaleToFit() reads the rendered SVG's getBBox(), which some minimal
+                // SVG environments (e.g. jsdom) don't implement. It's cosmetic viewBox
+                // autosizing, so skip it rather than fail the whole render.
+            }
             this.dispatchEvent(new CustomEvent('rendered', {
                 detail: { composite },
                 bubbles: true, composed: true,
             }));
         }).catch(err => this._dispatchError(err));
+    }
+
+    // Drawing units per screen pixel: the viewBox scaled into the SVG's box
+    // ("meet", so the larger ratio wins). Cost: two layout reads.
+    _updatePixelScale() {
+        const svg = this._canvas.querySelector('svg');
+        const viewBox = svg && svg.viewBox && svg.viewBox.baseVal;
+        if (!viewBox || !viewBox.width || !svg.clientWidth || !svg.clientHeight) return;
+        const scale = Math.max(viewBox.width / svg.clientWidth, viewBox.height / svg.clientHeight);
+        this._canvas.style.setProperty('--gjs-px', String(scale));
     }
 
     _destroyRenderer() {
