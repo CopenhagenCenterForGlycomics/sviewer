@@ -7,8 +7,9 @@ import { SVGCompositeRenderer } from './CompositeRenderer.js';
 
 class IupacSugar extends Iupac(Sugar) {}
 
-// Minimal shadow-DOM stylesheet — exposes the same CSS variables as composite.css
-// so that external stylesheets can override them and ::part() selectors work.
+// Shadow-DOM stylesheet: the default --gjs-composite-* variables plus theme
+// variants. Page styles can override the variables on the element, and
+// style its internals through ::part().
 const SHADOW_CSS = `
 :host {
     display: block;
@@ -37,6 +38,79 @@ const SHADOW_CSS = `
     --gjs-composite-nonsig-stroke-color:       #999;
     --gjs-composite-residue-opacity:           1;
 }
+
+/* Theme variants: add the class to the element, e.g.
+   <glyco-viewer class="theme-dark">. Page styles on glyco-viewer itself
+   still win over these. */
+
+/* Deuteranopia-safe palette */
+:host(.theme-cb-safe) {
+    --gjs-composite-arc-neuac-color:           #882255;
+    --gjs-composite-arc-neugc-color:           #004488;
+    --gjs-composite-wedge-fuc-color:           #cc6677;
+    --gjs-composite-motif-type-1-chain:        #eecc66;
+    --gjs-composite-motif-type-2-chain:        #99ddff;
+    --gjs-composite-motif-lacdinac:            #ee99aa;
+    --gjs-composite-motif-polylactosamine:     #44bbff;
+    --gjs-composite-motif-matriglycan:         #bb99ff;
+    --gjs-composite-motif-heparan-repeat:      #77ccaa;
+    --gjs-composite-motif-chondroitin-repeat:  #66bb66;
+    --gjs-composite-motif-keratan-repeat:      #ddaa33;
+    --gjs-composite-branch-label-color:        #000000;
+    --gjs-composite-sig-stroke-color:          #000000;
+}
+
+/* High-contrast greys for printing */
+:host(.theme-print) {
+    --gjs-composite-arc-neuac-color:           #000000;
+    --gjs-composite-arc-neugc-color:           #444444;
+    --gjs-composite-wedge-fuc-color:           #000000;
+    --gjs-composite-motif-opacity:             0.15;
+    --gjs-composite-residue-opacity:           1;
+    --gjs-composite-diverging-fill:            #cccccc;
+    --gjs-composite-motif-type-1-chain:        #dddddd;
+    --gjs-composite-motif-type-2-chain:        #bbbbbb;
+    --gjs-composite-motif-lacdinac:            #eeeeee;
+    --gjs-composite-motif-polylactosamine:     #aaaaaa;
+    --gjs-composite-motif-matriglycan:         #cccccc;
+    --gjs-composite-motif-heparan-repeat:      #dddddd;
+    --gjs-composite-motif-chondroitin-repeat:  #cccccc;
+    --gjs-composite-motif-keratan-repeat:      #eeeeee;
+    --gjs-composite-branch-label-color:        #000000;
+    --gjs-composite-sig-stroke-color:          #000000;
+    --gjs-composite-sig-stroke-width:          2px;
+    --gjs-composite-nonsig-stroke-color:       #666666;
+}
+
+/* Fainter highlights on paper, whatever the theme */
+@media print {
+    :host {
+        --gjs-composite-motif-opacity:         0.15;
+        --gjs-composite-residue-opacity:       1;
+    }
+}
+
+/* For dark page backgrounds. Opt-in rather than prefers-color-scheme,
+   because the host page decides whether it is dark. */
+:host(.theme-dark) {
+    --gjs-composite-arc-neuac-color:           #e091b8;
+    --gjs-composite-arc-neugc-color:           #93c5f0;
+    --gjs-composite-wedge-fuc-color:           #f87171;
+    --gjs-composite-motif-type-1-chain:        #78580a;
+    --gjs-composite-motif-type-2-chain:        #0e4866;
+    --gjs-composite-motif-lacdinac:            #6b1414;
+    --gjs-composite-motif-polylactosamine:     #0a3d5c;
+    --gjs-composite-motif-matriglycan:         #3d1d6b;
+    --gjs-composite-motif-heparan-repeat:      #0f4030;
+    --gjs-composite-motif-chondroitin-repeat:  #0f3d1a;
+    --gjs-composite-motif-keratan-repeat:      #5c3d00;
+    --gjs-composite-motif-opacity:             0.45;
+    --gjs-composite-branch-label-color:        #e0e0e0;
+    --gjs-composite-sig-stroke-color:          #ffffff;
+    --gjs-composite-nonsig-stroke-color:       #888888;
+    --gjs-composite-count-badge-color:         #60a5fa;
+}
+
 .canvas {
     width: 100%;
     height: 100%;

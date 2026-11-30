@@ -1,6 +1,5 @@
 <head>
   <script type="module" src="/dist/glyco-viewer-element.js"></script>
-  <link rel="stylesheet" href="composite.css">
   <style>
     /* Override defaults via custom properties */
     glyco-viewer {
@@ -46,6 +45,14 @@
   <glyco-viewer>
     Gal(b1-4)[Fuc(a1-3)]GlcNAc
   </glyco-viewer>
+
+  <h3>Dark theme</h3>
+  <div style="background: #111; display: inline-block;">
+    <glyco-viewer class="theme-dark" style="width: 400px; height: 300px;">
+      NeuAc(a2-3)[Fuc(a1-2)]Gal(b1-3)[NeuAc(a2-6)]GalNAc
+      Gal(b1-4)GlcNAc(b1-3)Gal(b1-3)GalNAc
+    </glyco-viewer>
+  </div>
 
   <!--<glyco-viewer
     id="viz"
