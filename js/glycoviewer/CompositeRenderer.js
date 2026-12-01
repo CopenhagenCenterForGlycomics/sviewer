@@ -1147,6 +1147,11 @@ const SVGCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRen
 };
 
 // Canvas drawing hooks for the composite overlays, for any CanvasRenderer subclass.
+// Whether a canvas keeps text() labels out of what it draws, to put them
+// back on top itself (knit-glycan.js, legra-glycan.js): its text() is its
+// own, not glycan.js's.
+const keepsTextApart = (container) => typeof container?.text === 'function' && container.text !== Canvas.prototype.text;
+
 const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(BaseRenderer) {
     // CanvasRenderer clears and repaints the whole canvas on every paint(),
     // by walking its tree of nodes (CanvasCanvas.js's RenderTree) and calling
@@ -1438,6 +1443,18 @@ const CanvasCompositeHooks = (BaseRenderer) => class extends CompositeMixin(Base
     }
 
     renderResidueBadge(container, position, text, corner, opts) {
+        if (keepsTextApart(container)) {
+            // A canvas that keeps its text out of the drawing to put it back
+            // crisp on top in its own label style (knit-glycan.js knits
+            // everything drawn, legra-glycan.js turns it into bricks): the
+            // label goes through text() alone, like the renderer's linkage
+            // labels. A pill behind it would be knitted or bricked into a
+            // colour the label can't be matched to.
+            const { x, y } = cornerXY(position, corner, opts.offset || 2);
+            const fontSize = opts.fontSize || 12;
+            container.text(x, y - 0.35 * fontSize, text, { 'font-size': fontSize, 'text-anchor': 'left', dy: '0.35em' });
+            return;
+        }
         this._addOverlay(container, ctx => this._drawResidueBadge(ctx, position, text, corner, opts));
     }
 

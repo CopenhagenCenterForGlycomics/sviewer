@@ -109,3 +109,29 @@ test('rendering decorations again replaces the overlays instead of adding more',
     r.renderDecorations(container, sugar, 100);
     assert.strictEqual(container.torender.length, 0, 'earlier overlays removed');
 });
+
+test('on a canvas that keeps its text apart (knit, legra), a badge is just a text() label', async () => {
+    // knit-glycan.js and legra-glycan.js override text() to keep labels out
+    // of their knitting / bricks and redraw them crisp in their own style.
+    class TextApartCanvas extends Canvas {
+        text(x, y, text, options) {
+            (this.labels ??= []).push({ x, y, text, options });
+            return { render() {} };
+        }
+    }
+    const r = renderer();
+    const container = new TextApartCanvas();
+    r.renderResidueBadge(container, POS, 'V 100%', 'top-right', { kind: 'branch-label', fontSize: 20 });
+    assert.deepStrictEqual(container.labels.map(l => l.text), ['V 100%']);
+    assert.strictEqual(container.labels[0].options['font-size'], 20);
+    assert.strictEqual(container.torender.length, 0, 'no pill drawn into the canvas');
+
+    // glycan.js's own canvas: the pill and its text, as before.
+    const { canvas, calls } = recordingCanvas();
+    const plain = new Canvas();
+    r.renderResidueBadge(plain, POS, 'V 100%', 'top-right', { kind: 'branch-label', fontSize: 20 });
+    calls.length = 0;
+    plain.torender.at(-1).render(canvas);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.ok(calls.includes('roundRect') && calls.includes('fillText'));
+});

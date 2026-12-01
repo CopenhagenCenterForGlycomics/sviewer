@@ -150,6 +150,15 @@ svg text:not([fill]) {
     width: 100%;
     height: 100%;
 }
+/* A canvas renderer's canvas too, shown at the box's size whatever its
+   pixel size (knit renders up to 3x finer than its drawing), as in
+   ccg-sviewer-lite. */
+.canvas > canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+}
 `;
 
 let _template = null;

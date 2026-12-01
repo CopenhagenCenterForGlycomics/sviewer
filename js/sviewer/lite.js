@@ -32,6 +32,9 @@ const donors_symbol = Symbol('donors');
 const repeats_symbol = Symbol('repeats');
 
 const highlighter_symbol = Symbol('highlighter');
+// Settles when the renderer set up last (on connect, or on a renderer
+// change) has its sugar: the next renderer change waits for it.
+const renderer_ready_symbol = Symbol('renderer_ready');
 
 const scale_timeout_symbol = Symbol('scale_timeout');
 
@@ -1482,6 +1485,23 @@ let initialise_renderer_object = async function() {
   this.dispatchEvent(new Event('rendererchange'));
 }
 
+// Replaces the renderer after a change to the renderer attribute. Queued
+// behind any setup still running (attributeChangedCallback).
+let switch_renderer = async function() {
+  await initialise_renderer_object.call(this);
+  await this.renderer.constructor.SYMBOLS;
+  // Same as connectedCallback: a new renderer has an empty canvas, and
+  // plain SVGRenderer (unlike the Fiziko family, which load their own in
+  // their constructors) only gets its <symbol>s from this call - without
+  // it, swapping back to the default renderer drew every residue as a
+  // <use> pointing at nothing. Editable viewers get theirs from the
+  // palette's defs in this shadow root instead.
+  if ( ! this.hasAttribute('editable')) {
+    await this.renderer.appendSymbols();
+  }
+  initialise_renderer.call(this);
+};
+
 let initialise_renderer = function() {
   if ( ! this.shadowRoot ) {
     return;
@@ -1654,18 +1674,10 @@ class SViewer extends WrapHTML {
       if ( ! this.shadowRoot ) {
         return;
       }
-      await initialise_renderer_object.call(this);
-      await this.renderer.constructor.SYMBOLS;
-      // Same as connectedCallback: a new renderer has an empty canvas, and
-      // plain SVGRenderer (unlike the Fiziko family, which load their own in
-      // their constructors) only gets its <symbol>s from this call - without
-      // it, swapping back to the default renderer drew every residue as a
-      // <use> pointing at nothing. Editable viewers get theirs from the
-      // palette's defs in this shadow root instead.
-      if ( ! this.hasAttribute('editable')) {
-        await this.renderer.appendSymbols();
-      }
-      initialise_renderer.call(this);
+      // One renderer setup at a time, in order (see renderer_ready_symbol).
+      const switched = Promise.resolve(this[renderer_ready_symbol]).then(() => switch_renderer.call(this));
+      this[renderer_ready_symbol] = switched.catch(() => {});
+      await switched;
       return;
     }
     if (name === 'links') {
@@ -1742,6 +1754,12 @@ class SViewer extends WrapHTML {
     }
     let shadowRoot = this.shadowRoot ? this.shadowRoot : this.attachShadow({mode: 'open'});
 
+    // A renderer change while this first setup is still running (e.g. a
+    // theme takeover re-targeting an element as it connects) waits for it:
+    // two setups at once left the renderer that won without its sugar.
+    let renderer_ready;
+    this[renderer_ready_symbol] = new Promise((resolve) => { renderer_ready = resolve; });
+
     let tmpl_content = tmpl.content.cloneNode(true);
 
     if (! this.hasAttribute('editable')) {
@@ -1776,18 +1794,22 @@ class SViewer extends WrapHTML {
       this.style.setProperty( '--sugars-url', this.getAttribute('sugars'));
     }
 
-    await initialise_renderer_object.call(this);
+    try {
+      await initialise_renderer_object.call(this);
 
-    await this.renderer.constructor.SYMBOLS;
+      await this.renderer.constructor.SYMBOLS;
 
-    if (this.hasAttribute('editable')) {
-      await populate_palette(this,this.shadowRoot.getElementById('palette'));
-    } else {
-      await this.renderer.appendSymbols();
+      if (this.hasAttribute('editable')) {
+        await populate_palette(this,this.shadowRoot.getElementById('palette'));
+      } else {
+        await this.renderer.appendSymbols();
+      }
+
+      initialise_renderer.call(this);
+      initialise_events.call(this);
+    } finally {
+      renderer_ready();
     }
-
-    initialise_renderer.call(this);
-    initialise_events.call(this);
 
     setTimeout(() => {
       this.shadowRoot.querySelector('#palette').classList.remove('expanded');
@@ -1859,7 +1881,20 @@ class SViewer extends WrapHTML {
 
 }
 
-customElements.define('ccg-sviewer-lite',SViewer);
+// Registered as a thin subclass whose callbacks call super, naming SViewer
+// as its LifecycleBase: customElements.define() captures a class's own
+// lifecycle callbacks, so code that patches SViewer's prototype later (the
+// theme takeover, for elements that connect while a theme is on) reaches a
+// plain <ccg-sviewer-lite> only through these super calls. Subclasses
+// (ccg-sviewer, ccg-sugarbuilder) extend SViewer and call super already.
+class RegisteredSViewerLite extends SViewer {
+  static get LifecycleBase() { return SViewer; }
+  connectedCallback() { return super.connectedCallback(); }
+  disconnectedCallback() { return super.disconnectedCallback(); }
+  attributeChangedCallback(...args) { return super.attributeChangedCallback(...args); }
+}
+
+customElements.define('ccg-sviewer-lite',RegisteredSViewerLite);
 
 export default SViewer;
 export { IupacSugar, renderers as RegisteredRenderers, registerRenderer };

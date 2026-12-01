@@ -9,6 +9,23 @@ import { fileURLToPath } from 'node:url';
 import { JSDOM } from 'jsdom';
 
 registerHooks({
+    // Some modules import without an extension ('../imagesaver',
+    // './sviewer'), as the bundlers allow: try .js, then /index.js.
+    resolve(specifier, context, nextResolve) {
+        try {
+            return nextResolve(specifier, context);
+        } catch (err) {
+            if (!/^\.\.?\//.test(specifier) || !['ERR_MODULE_NOT_FOUND', 'ERR_UNSUPPORTED_DIR_IMPORT'].includes(err.code)) throw err;
+            for (const suffix of ['.js', '/index.js']) {
+                try {
+                    return nextResolve(specifier + suffix, context);
+                } catch {
+                    // try the next
+                }
+            }
+            throw err;
+        }
+    },
     load(url, context, nextLoad) {
         if (url.endsWith('.svg')) {
             const text = readFileSync(fileURLToPath(url), 'utf8');
