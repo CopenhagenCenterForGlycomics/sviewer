@@ -114,3 +114,29 @@ test('changing the glycans clears the selection', async () => {
         el.remove();
     }
 });
+
+test('composing reports progress, and a selection redraws without composing again', async () => {
+    const el = document.createElement('ccg-glycoviewer');
+    el.textContent = GLYCANS;
+    const events = [];
+    el.addEventListener('composeprogress', e => events.push(e.detail));
+    const done = waitForRender(el);
+    document.body.appendChild(el);
+    await done;
+    try {
+        const phases = [...new Set(events.map(e => e.phase))];
+        assert.deepStrictEqual(phases, ['parse', 'merge', 'finish', 'draw', 'done']);
+        assert.deepStrictEqual(events.at(-1), { phase: 'done', step: 6, total: 6 });
+
+        events.length = 0;
+        await click(el, pill(el, 'X'));
+        assert.deepStrictEqual(events, [], 'the same glycans: the composite is reused');
+
+        const recomposed = waitForRender(el);
+        el.structures = [{ sequence: 'Gal(b1-3)GalNAc', weight: 1 }];
+        await recomposed;
+        assert.ok(events.some(e => e.phase === 'done'), 'new glycans: composed again');
+    } finally {
+        el.remove();
+    }
+});

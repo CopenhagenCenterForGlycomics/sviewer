@@ -2,7 +2,7 @@
 import Sugar from 'glycan.js/sugar';
 import { IO as Iupac } from 'glycan.js/iupac';
 import { SugarAwareLayout } from 'glycan.js';
-import { compose } from 'glycan.js/compositor';
+import { composeAsync } from 'glycan.js/compositor';
 import { BRANCH, SOURCES } from 'glycan.js/composite';
 import { withComposite } from './CompositeRenderer.js';
 import { renderers, resolveRenderer } from '../sviewer/renderers.js';
@@ -381,6 +381,11 @@ export class GlycoViewerElement extends HTMLElement {
         // selection. Unknown for a pre-built composite (each counts as 1).
         let sourceWeights = null;
 
+        // Set when this render composed glycans: progress reports go on
+        // through drawing, and 'done' comes once it's drawn.
+        let progress = null;
+        let composedTotal = 0;
+
         if (!composite) {
             const structures = this._explicitStructures || this._parseTextStructures();
             sourceWeights = structures.map(s => s.weights || { default: s.weight ?? 1 });
@@ -388,11 +393,45 @@ export class GlycoViewerElement extends HTMLElement {
                 this._destroyRenderer();
                 return;
             }
-            try {
-                composite = compose(structures, { SugarClass: IupacSugar });
-            } catch (err) {
-                this._dispatchError(err);
-                return;
+            // The same glycans as last time (a selection, theme or size
+            // change): reuse the composite rather than compose them again.
+            const key = this._explicitStructures || this.textContent;
+            const report = detail => {
+                this._progressOpen = detail.phase !== 'done';
+                this.dispatchEvent(new CustomEvent('composeprogress', {
+                    detail, bubbles: true, composed: true,
+                }));
+            };
+            if (this._composed && this._composed.key === key) {
+                composite = this._composed.composite;
+                // A render superseded after composing left its report open:
+                // this one draws, so it finishes the report.
+                if (this._progressOpen) {
+                    progress = report;
+                    composedTotal = structures.length;
+                }
+            } else {
+                // Composed a slice at a time, so the page can redraw and show
+                // progress: 'composeprogress' events, { phase, step, total },
+                // phases parse, merge, finish, draw, then done (once drawn).
+                // A newer render stops this one between slices.
+                const total = structures.length;
+                composedTotal = total;
+                progress = report;
+                progress({ phase: 'parse', step: 0, total });
+                try {
+                    composite = await composeAsync(structures, {
+                        SugarClass: IupacSugar,
+                        onProgress: progress,
+                        cancelled: () => renderCount !== this._renderCount,
+                    });
+                } catch (err) {
+                    progress({ phase: 'done', step: total, total, failed: true });
+                    this._dispatchError(err);
+                    return;
+                }
+                if (!composite) return; // superseded by a later render
+                this._composed = { key, composite };
             }
         }
 
@@ -400,10 +439,19 @@ export class GlycoViewerElement extends HTMLElement {
         try {
             RendererClass = withComposite(await this.getRendererClass());
         } catch (err) {
+            if (progress) progress({ phase: 'done', step: composedTotal, total: composedTotal, failed: true });
             this._dispatchError(err);
             return;
         }
         if (renderCount !== this._renderCount) return; // superseded by a later render
+
+        if (progress) {
+            // Drawing a large composite takes a while in one go: say so, and
+            // let the page paint that before it starts.
+            progress({ phase: 'draw', step: 0, total: 1 });
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            if (renderCount !== this._renderCount) return;
+        }
 
         this._destroyRenderer();
 
@@ -466,7 +514,11 @@ export class GlycoViewerElement extends HTMLElement {
                 detail: { composite },
                 bubbles: true, composed: true,
             }));
-        }).catch(err => this._dispatchError(err));
+            if (progress) progress({ phase: 'done', step: composedTotal, total: composedTotal });
+        }).catch(err => {
+            if (progress) progress({ phase: 'done', step: composedTotal, total: composedTotal, failed: true });
+            this._dispatchError(err);
+        });
     }
 
     // Drawing units per screen pixel: the viewBox scaled into the SVG's box
