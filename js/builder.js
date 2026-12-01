@@ -3,16 +3,13 @@
 
 import debug from './Debug.js';
 
-import { CondensedIupac, Reaction, ReactionGroup, Repeat, Monosaccharide } from 'glycan.js';
+import { ReactionGroup } from 'glycan.js';
 import { default as SViewer, IupacSugar } from './sviewer';
 
 import Highlighter from './highlighter';
 
 const ELEMENT_NAME = 'ccg-sugarbuilder';
 
-const Iupac = CondensedIupac.IO;
-
-class IupacReaction extends Iupac(Reaction) {}
 
 const module_string='sviewer:builder';
 
@@ -120,7 +117,7 @@ const update_donors = async function(donors) {
       if ( ! donor_reaction_map.has(reaction_sequence) ) {
         donor_reaction_map.set( reaction_sequence, new Map());
       }
-      donor_reaction_map.get(reaction_sequence).set(reaction.delta.sequence,reaction);
+      donor_reaction_map.get(reaction_sequence).set(reaction.sequence,reaction);
       donor_descriptors.push( reaction_sequence );
     }
   }
@@ -131,65 +128,29 @@ const update_donors = async function(donors) {
   return viewer.setDonors(unique_donors);
 };
 
-let write_link = link => {
-  let int_link = parseInt(link);
-
-  if (int_link < 0) {
-    if (int_link === Monosaccharide.LINKAGES.O) {
-      return 'O';
+// The reactions.json rule for this donor, anomer and linkage that applies to
+// the chosen residue (e.g. NDST1: HSO3 on N, which also turns GlcNAc into
+// GlcN), or null. Costs one substrate match per candidate rule.
+function donor_reaction_for(sugar,residue,donor_value,anomer_value,linkage_value) {
+    const donor_reactions = this[donor_map_symbol]?.get(donor_value);
+    if (! donor_reactions) {
+        return null;
     }
-    if( int_link === Monosaccharide.LINKAGES.N) {
-      return 'N';
+    for (const reaction of donor_reactions.values()) {
+        const child = reaction.delta.root.children[0];
+        if (child.anomer != anomer_value || reaction.delta.root.linkageOf(child) != linkage_value) {
+            continue;
+        }
+        const tag = reaction.tagSubstrateResidues(sugar);
+        const applies = residue.getTag(tag);
+        for (const res of sugar.composition()) {
+            res.setTag(tag, null);
+        }
+        if (applies) {
+            return reaction;
+        }
     }
-  }
-  return int_link <= 0 ? '?' : ''+link;
-};
-
-function extend_sugar(residue,donor_value,anomer_value,linkage_value) {
-  let clazz = this.SugarClass;
-
-  let sug = new clazz();
-
-  sug.sequence = donor_value;
-
-  let new_res = sug.root;
-
-  new_res.anomer = anomer_value;
-
-  new_res.parent_linkage = donor_value.match(/Neu(Gc|Ac)/) ? 2 : 1;
-
-  let delta = `${sug.sequence}(${new_res.anomer}${new_res.parent_linkage}-${write_link(linkage_value)})`;
-
-  let reaction_string = `${residue.identifier}(u?-?)*+"{${delta}@y2a}"`;
-
-  let reaction = new IupacReaction();
-  reaction.sequence = reaction_string;
-
-  let donor_map = this[donor_map_symbol];
-  if (donor_map.has(donor_value)) {
-    let donor_reactions = donor_map.get(donor_value);
-    for (let donor_reaction of donor_reactions.values()) {
-      let child = donor_reaction.delta.root.children[0];
-      let child_linkage = donor_reaction.delta.root.linkageOf(child);
-      if (child.anomer == anomer_value && child_linkage == linkage_value) {
-        reaction = donor_reaction;
-      }
-    }
-  }
-
-  let renderer = this.renderer;
-
-  if ( (residue instanceof Repeat.Monosaccharide) &&
-       (residue.repeat.mode === Repeat.MODE_MINIMAL) ) {
-    if ( (! residue.endsRepeat || residue.repeat.root.identifier !== new_res.identifier) &&
-         (['Fuc','HSO3'].indexOf(new_res.identifier) >= 0) ) {
-      reaction.execute(renderer.sugars[0],residue);
-    }
-    return [ ...sug.composition() ];
-  } else {
-    return reaction.execute(renderer.sugars[0],residue);
-  }
-
+    return null;
 }
 
 const reset_form_disabled = function(widget,viewer) {
@@ -310,6 +271,17 @@ class SugarBuilder extends SViewer {
   constructor() {
     super();
     log('Initiating SugarBuilder element');
+  }
+
+  // Use the biosynthetic rule for this addition when there is one, so
+  // e.g. N-sulfation also de-acetylates; otherwise a plain addition.
+  extendSugar(residue,donor_value,anomer_value,linkage_value) {
+    const sugar = this.renderer.sugars[0];
+    const reaction = donor_reaction_for.call(this,sugar,residue,donor_value,anomer_value,linkage_value);
+    if (reaction) {
+      return reaction.execute(sugar,residue);
+    }
+    return super.extendSugar(residue,donor_value,anomer_value,linkage_value);
   }
 
   connectedCallback() {

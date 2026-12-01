@@ -1244,7 +1244,10 @@ let extend_sugar = function(residue,donor_value,anomer_value,linkage_value) {
 
   new_res.parent_linkage = donor_value.match(/Neu(Gc|Ac)/) ? 2 : 1;
 
-  let delta = `${sug.sequence}(${new_res.anomer}${new_res.parent_linkage}-${linkage_value})`;
+  // The form holds N and O as Monosaccharide.LINKAGES numbers (-200, -100).
+  const written_link = { [Monosaccharide.LINKAGES.N]: 'N', [Monosaccharide.LINKAGES.O]: 'O' }[linkage_value] ?? linkage_value;
+
+  let delta = `${sug.sequence}(${new_res.anomer}${new_res.parent_linkage}-${written_link})`;
 
   let reaction_string = `${residue.identifier}(u?-?)*+"{${delta}@y2a}"`;
 
