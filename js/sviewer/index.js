@@ -34,7 +34,16 @@ class SViewer extends SViewerLite {
 
   connectedCallback() {
 
+    // Moving the element (e.g. into a Picture-in-Picture window and back)
+    // connects it again: its drag handling is set up once, on the first
+    // connect, when it has no shadow root yet.
+    const first = !this.shadowRoot;
+
     super.connectedCallback();
+
+    if (!first) {
+      return;
+    }
 
     new ShadowDragDropTouch(this);
 

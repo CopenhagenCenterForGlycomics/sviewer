@@ -316,7 +316,16 @@ class SugarBuilder extends SViewer {
 
     this.setAttribute('editable','');
 
+    // Moving the builder (e.g. into a Picture-in-Picture window and back)
+    // connects it again: set up once, on the first connect, so it keeps its
+    // reactions and events.
+    const first = !this.shadowRoot;
+
     super.connectedCallback();
+
+    if (!first) {
+      return;
+    }
 
     const shadowRoot = this.shadowRoot;
 
